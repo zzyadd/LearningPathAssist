@@ -684,11 +684,13 @@ function autoTags(text){
 }
 function computePriority(item){
   const text = [item.title,item.urlOrPath,item.notes,item.rawPostText,(item.tags||[]).join(" ")].join(" ").toLowerCase();
-  let score = 0, techHit=false, bizHit=false;
-  for(const tag of TECH_PILLARS){ if(TAG_DICT[tag].some(k=>text.includes(k))){score+=30;techHit=true;} }
-  score = Math.min(score,50);
-  for(const tag of BUSINESS_DOMAINS){ if(TAG_DICT[tag].some(k=>text.includes(k))){score+=25;bizHit=true;} }
-  score = Math.min(score,35);
+  // Per-category caps: tech subtotal ≤50, business subtotal ≤35.
+  let techScore=0, bizScore=0, techHit=false, bizHit=false;
+  for(const tag of TECH_PILLARS){ if(TAG_DICT[tag].some(k=>text.includes(k))){techScore+=30;techHit=true;} }
+  techScore=Math.min(techScore,50);
+  for(const tag of BUSINESS_DOMAINS){ if(TAG_DICT[tag].some(k=>text.includes(k))){bizScore+=25;bizHit=true;} }
+  bizScore=Math.min(bizScore,35);
+  let score=techScore+bizScore;
   if(techHit&&bizHit) score+=15;
   if(["Course","Playlist","Repo","Folder"].includes(item.resourceType)) score+=5;
   score += item.manualPriorityBoost||0;

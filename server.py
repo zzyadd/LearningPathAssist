@@ -124,17 +124,14 @@ def compute_priority(item):
     text = " ".join([item.get("title", ""), item.get("urlOrPath", ""),
                      item.get("notes", ""), item.get("rawPostText", ""),
                      " ".join(item.get("tags") or [])]).lower()
-    score, tech_hit, biz_hit = 0, False, False
-    for tag in TECH_PILLARS:
-        if any(k in text for k in TAG_DICT[tag]):
-            score += 30; tech_hit = True
-    score = min(score, 50)
-    for tag in BUSINESS_DOMAINS:
-        if any(k in text for k in TAG_DICT[tag]):
-            score += 25; biz_hit = True
-    score = min(score, 35)
-    if tech_hit and biz_hit:
-        score += 15
+    # Per-category caps: tech subtotal ≤50, business subtotal ≤35.
+    tech_score = min(sum(30 for tag in TECH_PILLARS
+                         if any(k in text for k in TAG_DICT[tag])), 50)
+    biz_score = min(sum(25 for tag in BUSINESS_DOMAINS
+                        if any(k in text for k in TAG_DICT[tag])), 35)
+    score = tech_score + biz_score
+    if tech_score and biz_score:
+        score += 15  # BI intersection bonus
     if item.get("resourceType") in ("Course", "Playlist", "Repo", "Folder"):
         score += 5
     score += item.get("manualPriorityBoost") or 0
@@ -439,6 +436,17 @@ def build_checklist(platform, rtype, insp: InspectResult, manual_text, is_local,
 # ---------------------------------------------------------------------------
 # Auto section suggestion (tag-driven, mirrors JS autoAssignSection)
 # ---------------------------------------------------------------------------
+def suggest_category(tags):
+    tech = [t for t in tags if t in TECH_PILLARS]
+    biz = [t for t in tags if t in BUSINESS_DOMAINS]
+    if tech and biz:
+        return "Business Domain" if biz else "Core Tech"
+    if biz:
+        return "Business Domain"
+    if tech:
+        return "Core Tech"
+    return "General"
+
 def title_case(s):
     return " ".join(w[:1].upper() + w[1:].lower() for w in (s or "").split())
 
@@ -618,15 +626,8 @@ def ingest(req: IngestReq):
                        req.notes or "", insp.description or "",
                        insp.extra_text or ""])
     tags = auto_tags(corpus)
-    # category heuristic
-    cat = "General"
-    if any(t in BUSINESS_DOMAINS for t in tags) and any(t in TECH_PILLARS for t in tags):
-        cat = "Business Domain" if any(t in ("Supply Chain", "Finance", "Management", "Operations") for t in tags) else "Core Tech"
-    elif any(t in BUSINESS_DOMAINS for t in tags):
-        cat = "Business Domain"
-    elif any(t in TECH_PILLARS for t in tags):
-        cat = "Core Tech"
-    elif platform == "Local PC":
+    cat = suggest_category(tags)
+    if cat == "General" and platform == "Local PC":
         cat = "Business Domain"
 
     # ---- checklist ----
@@ -690,6 +691,39 @@ def ingest(req: IngestReq):
         "suggested_section": sec_name,
         "duplicate": {"id": dup["id"], "title": dup["title"]} if dup else None,
     }
+
+@app.post("/api/reorganize")
+def reorganize():
+    """Server-side 'AI re-organize': recompute tags, category, priority and
+    section assignment for every item, creating sections as needed."""
+    state = get_state()
+    if state is None:
+        state = {"version": "1.0", "settings": default_settings(),
+                 "sections": [], "items": [], "watchlist": []}
+    changed = 0
+    for it in state.get("items", []):
+        corpus = " ".join([it.get("title", ""), it.get("urlOrPath", ""),
+                           it.get("notes", ""), it.get("rawPostText", ""),
+                           " ".join(it.get("tags") or [])])
+        auto = auto_tags(corpus)
+        merged = list(dict.fromkeys((it.get("tags") or []) + auto))[:10]
+        it["tags"] = merged
+        it["category"] = suggest_category(merged) if suggest_category(merged) != "General" else it.get("category", "General")
+        refresh_priority(it)
+        sec_id, sec_name = suggest_section(state, it)
+        if sec_id is None and sec_name:
+            max_order = max([s.get("order", 0) for s in state["sections"]] or [0])
+            sec = {"id": uid("sec"), "title": sec_name, "desc": "",
+                   "collapsed": False, "order": max_order + 1}
+            state["sections"].append(sec)
+            sec_id = sec["id"]
+        if sec_id:
+            it["sectionId"] = sec_id
+        it["updatedAt"] = now_iso()
+        changed += 1
+    save_state(state)
+    return {"ok": True, "items": changed,
+            "sections": len(state.get("sections", []))}
 
 # Serve the UI next to the API (optional convenience)
 try:
