@@ -1394,11 +1394,14 @@ async function submitQuickCapture(){
   const auto = state.settings.autoTagEnabled!==false
     ? autoTags([title,raw,document.getElementById("qcNotes").value].join(" ")) : [];
   item.tags=[...new Set([...tags,...auto])];
-  // AI enrichment: tags + category + priority + checklist segmentation
-  if(state.settings.aiEnabled){
+  // AI enrichment: tags + category + priority + checklist segmentation.
+  // Skip the WebLLM download when Ollama on the server can do the job.
+  if(state.settings.aiEnabled && aiState!=="server"){
     try{
-      if(!aiReady()) await ensureAI();
-      if(aiReady()) await aiEnrich(item);
+      if(!(await serverAIAvailable())){
+        if(!aiReady()) await ensureAI();
+        if(aiReady()) await aiEnrich(item);
+      }
     }catch(e){ /* fall back to deterministic engine */ }
   }
   // Auto section assignment — tag-driven, no manual IDs needed
@@ -1619,6 +1622,7 @@ function currentAIModel(){ return (state.settings.aiModel && AI_MODELS[state.set
 function aiReady(){ return aiState === "ready"; }
 function aiLabel(){
   if(aiState==="ready") return "READY";
+  if(aiState==="server") return "SERVER (Ollama)";
   if(aiState==="loading") return "LOADING "+aiPct+"%";
   if(aiState==="error") return "ERROR — retry";
   return "OFF";
@@ -1636,7 +1640,7 @@ function updateAIButtons(){
 }
 
 async function toggleAI(){
-  if(aiReady() || aiState==="loading"){
+  if(aiReady() || aiState==="loading" || aiState==="server"){
     // disable for future captures (engine stays cached in memory)
     state.settings.aiEnabled=false; saveState();
     aiState="off";
@@ -1644,6 +1648,13 @@ async function toggleAI(){
     return;
   }
   state.settings.aiEnabled=true; saveState();
+  // Ollama on the server already enriches every ingest — no need to
+  // download ~3.4GB of WebLLM weights when it's available.
+  if(await serverAIAvailable()){
+    aiState="server"; renderHeader(); updateAIButtons();
+    toast("🧠 AI شغال عبر Ollama على السيرفر — بدون تحميل موديل في المتصفح");
+    return;
+  }
   try{
     await ensureAI();
   }catch(e){
@@ -1789,11 +1800,25 @@ function autoAssignSection(item){
   item.sectionId=sec.id;
 }
 
+/* Server-side AI (Ollama on the laptop) — preferred over downloading the
+   ~3.4GB WebLLM weights when both are available. */
+async function serverAIAvailable(){
+  if(!serverOnline) return false;
+  try{
+    const r=await fetch(API_BASE+"/api/health");
+    const j=await r.json();
+    return !!(j.llm && j.llm.reachable);
+  }catch(e){ return false; }
+}
+
 /* Re-run AI enrichment + re-section + re-sort across ALL items. */
 async function aiReorganize(){
-  // Engine 1: in-browser WebLLM (private, works offline after download)
-  if(state.settings.aiEnabled && !aiReady()){
-    try{ await ensureAI(); }catch(e){ /* fall through to server engine */ }
+  // If Ollama is reachable, prefer it — no need to trigger a fresh ~3.4GB
+  // WebLLM download just for a re-organize pass.
+  const srvAI = await serverAIAvailable();
+  // 1) If WebLLM is already loaded (or server AI is absent), use the browser.
+  if(!aiReady() && state.settings.aiEnabled && !srvAI){
+    try{ await ensureAI(); }catch(e){ /* try server next */ }
   }
   if(aiReady()){
     const total=state.items.length; let n=0, changed=0;
@@ -1811,10 +1836,10 @@ async function aiReorganize(){
     toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
     return;
   }
-  // Engine 2: server-side (Ollama on the laptop) — works from any device,
-  // including phones that can't run WebLLM.
+  // 2) Server engine (Ollama on laptop) — preferred over a fresh 3.4GB
+  //    WebLLM download; also the only option on phones/tablets.
   if(serverOnline){
-    toast("⏳ إعادة التنظيم على السيرفر…");
+    toast("⏳ إعادة التنظيم على السيرفر"+(srvAI?" (Ollama)":"…"));
     try{
       const r=await fetch(API_BASE+"/api/reorganize",{method:"POST"});
       const j=await r.json();
@@ -1830,6 +1855,7 @@ async function aiReorganize(){
     }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
     return;
   }
+  // 3) Last resort: nothing available at all.
   toast("فعّل AI Engine أو شغّل السيرفر المحلي أولاً","err");
 }
 
@@ -2100,8 +2126,15 @@ function resetSeed(){
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.
+  // Skip the ~3.4GB WebLLM download when Ollama on the server can do the job.
   if(state.settings.aiEnabled){
-    setTimeout(()=>{ ensureAI().catch(()=>{ aiState="error"; renderHeader(); updateAIButtons(); }); },2500);
+    setTimeout(async()=>{
+      if(await serverAIAvailable()){
+        aiState="server"; renderHeader(); updateAIButtons();
+        return; // Ollama covers enrichment — don't burn bandwidth/VRAM
+      }
+      ensureAI().catch(()=>{ aiState="error"; renderHeader(); updateAIButtons(); });
+    },2500);
   }
   // Deep link: /?capture=<url>&text=<post text> — used by the browser
   // extension / share flows to drop straight into Quick Capture.
