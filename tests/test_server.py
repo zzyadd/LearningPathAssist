@@ -173,3 +173,63 @@ def test_markdown_export():
     with TestClient(app) as client:
         r = client.get("/api/export/markdown")
         assert r.status_code == 200 and "Export" in r.json()["markdown"]
+
+
+# ---------- domain packs + semantic search ----------
+
+def test_packs_list_and_activate():
+    with TestClient(app) as client:
+        r = client.get("/api/packs")
+        j = r.json()
+        assert j["ok"] and len(j["packs"]) >= 4
+        ids = [p["id"] for p in j["packs"]]
+        assert "supply-chain" in ids and "finance-bi" in ids and "ai-data" in ids
+        r2 = client.post("/api/packs/activate", json={"pack": "supply-chain"})
+        assert r2.json()["ok"] is True
+        st = client.get("/api/state").json()
+        assert st["settings"]["activePack"] == "supply-chain"
+        # back to default so other tests are unaffected
+        client.post("/api/packs/activate", json={"pack": "general"})
+
+
+def test_pack_keywords_affect_tagging():
+    """Supply-chain pack keywords should tag a procurement text."""
+    from backend import packs
+    packs.activate({"settings": {}}, "supply-chain")
+    try:
+        from backend.models import auto_tags
+        tags = auto_tags("vendor managed inventory vmi cross dock freight")
+        assert "Supply Chain" in tags
+    finally:
+        packs.activate({"settings": {}}, "general")
+
+
+def test_pack_import_export():
+    with TestClient(app) as client:
+        pack = {"name": "My Pack", "description": "test",
+                "keywords": {"AI": ["mycustomkeyword123"]}}
+        r = client.post("/api/packs/import", json={"pack": pack})
+        assert r.json()["ok"] is True
+        pid = r.json()["pack"]
+        assert pid.startswith("custom:")
+        # now the keyword should tag
+        from backend import packs as pk
+        st = client.get("/api/state").json()
+        kw = pk._pack_keywords(pid, st)
+        assert "mycustomkeyword123" in kw.get("AI", [])
+        # invalid pack rejected
+        bad = client.post("/api/packs/import",
+                          json={"pack": {"name": "x", "keywords": {"Nope": ["a"]}}})
+        assert bad.status_code == 400
+        # restore general
+        client.post("/api/packs/activate", json={"pack": "general"})
+
+
+def test_search_endpoint():
+    with TestClient(app) as client:
+        ingest(client, {"url": "https://example.com/ml-pipeline-notes",
+                        "manual_text": "data engineering spark airflow dbt"})
+        r = client.get("/api/search", params={"q": "spark pipeline"})
+        j = r.json()
+        assert j["ok"] and j["count"] >= 1
+        assert j["results"][0]["id"]

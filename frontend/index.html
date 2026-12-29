@@ -246,6 +246,7 @@
       <button class="btn" id="btnAI" onclick="toggleAI()">🧠 AI Engine</button>
       <select class="btn" id="aiModelSel" onchange="setAIModel(this.value)" title="موديل الـ AI المحلي — الأحجام الأكبر أذكى لكن أبطأ وأثقل"></select>
       <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
+      <select class="btn" id="packSelect" onchange="onPackChange(this.value)" title="Domain Pack — كلمات جاهزة بتقوّي وسوم وسكور تصنيف معينة (Supply Chain / Finance / AI…)"></select>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
       <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
       <button class="btn danger" onclick="resetSeed()">↺ Reset to Seed Data</button>
@@ -265,7 +266,10 @@
       <div class="filter-grid">
         <div class="field" style="grid-column:span 2">
           <label>🔍 بحث مباشر</label>
-          <input id="fSearch" type="text" placeholder="ابحث في العنوان، الرابط، الملاحظات، الوسوم، الأقسام الفرعية…" oninput="onFilter()">
+          <div style="display:flex;gap:6px">
+            <input id="fSearch" type="text" placeholder="ابحث في العنوان، الرابط، الملاحظات، الوسوم، الأقسام الفرعية…" oninput="onFilter()" style="flex:1">
+            <button class="btn" id="btnSemSearch" onclick="toggleSemanticSearch()" title="بحث دلالي (Semantic) — embeddings محلية عبر Ollama + TF-IDF، مجاني 100%">🧠</button>
+          </div>
         </div>
         <div class="field"><label>المنصة</label><select id="fPlatform" onchange="onFilter()"></select></div>
         <div class="field"><label>نوع المورد</label><select id="fType" onchange="onFilter()"></select></div>
@@ -840,6 +844,9 @@ function fillSelect(id,opts,current,normalize){
 function toggleTagFilter(t){ filters.tag = filters.tag===t?"":t; onFilter(); }
 function onFilter(){
   filters.search=document.getElementById("fSearch").value.trim().toLowerCase();
+  if(semanticMode){
+    if(filters.search) runSemanticSearch(); else { semanticIds=null; renderSections(); }
+  }
   filters.platform=document.getElementById("fPlatform").value;
   filters.type=document.getElementById("fType").value;
   filters.status=document.getElementById("fStatus").value;
@@ -860,8 +867,55 @@ function switchTab(v){
   document.getElementById("view-watchlist").classList.toggle("active",v==="watchlist");
 }
 
+/* ---------- semantic search (server-side, free/local) ---------- */
+let semanticMode=false, semanticIds=null, semTimer=null, semMethod="";
+function toggleSemanticSearch(){
+  semanticMode=!semanticMode;
+  const b=document.getElementById("btnSemSearch");
+  b.style.background=semanticMode?"var(--accent, #1f6feb)":"";
+  b.style.color=semanticMode?"#fff":"";
+  if(semanticMode && filters.search) runSemanticSearch();
+  else { semanticIds=null; renderSections(); }
+}
+async function runSemanticSearch(){
+  if(!serverOnline){ toast("البحث الدلالي يحتاج السيرفر المحلي","err"); return; }
+  clearTimeout(semTimer);
+  semTimer=setTimeout(async()=>{
+    try{
+      const r=await fetch(API_BASE+"/api/search?q="+encodeURIComponent(filters.search||"")+"&limit=50");
+      const j=await r.json();
+      semanticIds=new Set((j.results||[]).map(x=>x.id));
+      semMethod=(j.results&&j.results[0])?j.results[0].method:"";
+      renderSections();
+    }catch(e){ semanticIds=null; renderSections(); }
+  },400);
+}
+
+/* ---------- domain packs ---------- */
+async function loadPacks(){
+  if(!serverOnline) return;
+  try{
+    const r=await fetch(API_BASE+"/api/packs"); const j=await r.json();
+    const sel=document.getElementById("packSelect");
+    sel.innerHTML=(j.packs||[]).map(p=>
+      `<option value="${esc(p.id)}" ${p.id===j.active?"selected":""} title="${esc(p.description||"")}">${esc(p.name)}</option>`).join("");
+  }catch(e){}
+}
+async function onPackChange(id){
+  if(!serverOnline){ toast("السيرفر غير متاح — فعّل الـ backend أولاً","err"); return; }
+  try{
+    await fetch(API_BASE+"/api/packs/activate",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({pack:id})});
+    const r=await fetch(API_BASE+"/api/state"); const s=await r.json();
+    state=s; state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},s.settings||{});
+    saveState(); renderAll();
+    toast("✅ تم تفعيل الـ Domain Pack — اتعاد تصنيف كل العناصر");
+  }catch(e){ toast("فشل تفعيل الـ Pack","err"); }
+}
+
 /* ---------- item matching ---------- */
 function itemMatches(it){
+  if(semanticMode && filters.search && semanticIds && !semanticIds.has(it.id)) return false;
   if(filters.platform && it.platform!==filters.platform) return false;
   if(filters.type && it.resourceType!==filters.type) return false;
   if(filters.status && it.status!==filters.status) return false;
@@ -1947,11 +2001,24 @@ function resetSeed(){
     renderAll();
   }
   updateAIButtons();
+  loadPacks();
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.
   if(state.settings.aiEnabled){
     setTimeout(()=>{ ensureAI().catch(()=>{ aiState="error"; renderHeader(); updateAIButtons(); }); },2500);
+  }
+  // Deep link: /?capture=<url>&text=<post text> — used by the browser
+  // extension / share flows to drop straight into Quick Capture.
+  const qp=new URLSearchParams(location.search);
+  const cap=qp.get("capture")||qp.get("url");
+  if(cap){
+    setTimeout(()=>{
+      openQuickCapture();
+      const t=document.getElementById("qcTitle"); if(t) t.value=cap;
+      const rt=qp.get("text");
+      if(rt){ const r2=document.getElementById("qcRaw"); if(r2) r2.value=rt; }
+    },300);
   }
 })();
 </script>

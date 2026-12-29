@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "AutoChecklist Engine — Quick Send",
+  "version": "1.0",
+  "description": "Send the current tab's link (or selected text) to your local AutoChecklist Engine running on localhost:8000.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send to AutoChecklist"
+  }
+}

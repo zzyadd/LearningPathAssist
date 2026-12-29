@@ -48,6 +48,8 @@ TAG_DICT = {
                    "scheduling", "quality", "sla", "lean", "six sigma",
                    "ocr", "document processing"],
 }
+# Immutable base — Domain Packs merge extra keywords on top at runtime.
+BASE_TAG_DICT = {k: list(v) for k, v in TAG_DICT.items()}
 TECH_PILLARS = ["AI", "Data Science", "Data Engineering", "Analytics"]
 BUSINESS_DOMAINS = ["Supply Chain", "Finance", "Management", "Operations"]
 
@@ -107,16 +109,27 @@ def extract_urls(text):
             out.append(u)
     return out
 
+def _tag_dict():
+    """Active keyword dict (base + any enabled Domain Pack). Lazy import
+    avoids a circular dependency with packs.py."""
+    try:
+        from . import packs
+        return packs.merged_tag_dict()
+    except Exception:
+        return TAG_DICT
+
+
 def auto_tags(text):
     t = " " + (text or "").lower() + " "
-    return [tag for tag, keys in TAG_DICT.items() if any(k in t for k in keys)]
+    return [tag for tag, keys in _tag_dict().items()
+            if any(k in t for k in keys)]
 
 def tag_evidence(text):
     """Explainability: which keywords matched each tag.
     Returns {tag: [matched_keywords]} — shown in UI as tag tooltips."""
     t = " " + (text or "").lower() + " "
     ev = {}
-    for tag, keys in TAG_DICT.items():
+    for tag, keys in _tag_dict().items():
         hits = [k for k in keys if k in t]
         if hits:
             ev[tag] = hits[:4]
@@ -130,10 +143,11 @@ def compute_priority(item):
     text = " ".join([item.get("title", ""), item.get("urlOrPath", ""),
                      item.get("notes", ""), item.get("rawPostText", ""),
                      " ".join(item.get("tags") or [])]).lower()
+    td = _tag_dict()
     tech_score = min(sum(30 for tag in TECH_PILLARS
-                         if any(k in text for k in TAG_DICT[tag])), 50)
+                         if any(k in text for k in td[tag])), 50)
     biz_score = min(sum(25 for tag in BUSINESS_DOMAINS
-                        if any(k in text for k in TAG_DICT[tag])), 35)
+                        if any(k in text for k in td[tag])), 35)
     score = tech_score + biz_score
     if tech_score and biz_score:
         score += 15

@@ -92,6 +92,11 @@ export MAX_UPLOAD_MB=500           # upload cap for /api/ingest-file
 | GET    | `/api/export/markdown`| markdown export                           |
 | POST   | `/api/gist/push`      | private GitHub Gist backup                |
 | POST   | `/api/gist/pull`      | restore from Gist                         |
+| GET    | `/api/search?q=`      | semantic-ish search (embeddings + TF-IDF) |
+| GET    | `/api/packs`          | list Domain Packs + active                |
+| POST   | `/api/packs/activate` | `{pack}` → re-tag & re-score all items    |
+| GET    | `/api/packs/{id}/export` | export a pack as portable JSON         |
+| POST   | `/api/packs/import`   | import a custom pack JSON                 |
 
 Ingest is **asynchronous**: POST returns `job_id` immediately; poll
 `GET /api/jobs/{id}` until `status == "done"` — the `result` contains the full
@@ -104,11 +109,53 @@ ingest payload (`item`, `suggested_section`, `duplicate`, `inspector`).
 - **Ollama** (`llm.py`) optionally enriches tags/category/priority/checklist.
   If Ollama is not running or errors, the deterministic keyword engine is used
   silently — the pipeline never crashes.
+- **Tag evidence**: every item stores `tagEvidence` — which keywords matched
+  (or `llm`/`transcript` source) — shown as tooltips on tag badges.
+
+## Semantic search (`search.py`)
+
+`GET /api/search?q=...` blends two **free, local** layers:
+
+1. **TF-IDF-lite** (pure Python, zero deps) — always available.
+2. **Ollama embeddings** — `nomic-embed-text` (~274 MB, free) via
+   `/api/embed`; cached in memory per item. If Ollama is down, TF-IDF alone
+   is used. Override model with `EMBED_MODEL` env var.
+
+In the UI: type in the search box and click the **🧠** button to switch to
+semantic mode (server must be online).
+
+## Domain Packs (`packs.py`)
+
+Exportable scoring/tagging presets — plain JSON, zero cost:
+
+- Built-ins: **General**, **Supply Chain & Operations**, **Finance & BI**,
+  **AI & Data Engineering**.
+- Packs only *add* keywords to existing taxonomy tags — priority math and
+  caps stay consistent.
+- Custom packs: `POST /api/packs/import` with
+  `{"name": "...", "keywords": {"AI": ["..."]}}`, then activate via the
+  toolbar dropdown (re-tags & re-scores every item instantly).
+- Export any pack via `GET /api/packs/{id}/export` and share the JSON.
+
+## Browser extension (`extension/`)
+
+A free Manifest-V3 Chrome/Edge extension — no store, no cost:
+
+1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** →
+   select the `extension/` folder.
+2. Click the puzzle icon on any tab → the popup pre-fills the tab URL +
+   selected text → **Send to ChecklistVault** posts to
+   `http://localhost:8000/api/ingest` and polls the job to completion.
+3. Requires the backend running (`uvicorn backend.main:app`).
+
+Deep links also work without the extension:
+`http://localhost:8000/?capture=<url>&text=<post text>` opens Quick Capture
+pre-filled.
 
 ## Tests
 
 ```bash
-pytest tests/ -v        # 19 tests, fully offline (network mocked)
+pytest tests/ -v        # 23 tests, fully offline (network mocked)
 ```
 
 ## Windows / WSL notes
