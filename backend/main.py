@@ -12,11 +12,12 @@ import time
 
 import httpx
 from fastapi import FastAPI, UploadFile, File, Form
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, extractors, llm, packs, router, search, workers
+from . import db, extractors, llm, obsidian, packs, router, search, workers
 from .db import get_state, save_state, default_settings
 from .models import (EFFORTS, STATUSES, GistReq, IngestReq, StateReq,
                      compute_priority, level_for, now_iso, refresh_priority,
@@ -457,6 +458,28 @@ def gist_pull(req: GistReq):
         return {"ok": True, "state": st}
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+
+
+# ---------------------------------------------------------------------------
+# Obsidian vault export — knowledge graph via wikilinks + Graph View
+# ---------------------------------------------------------------------------
+class ObsidianReq(BaseModel):
+    path: str = ""
+
+
+@app.post("/api/obsidian/export")
+def api_obsidian_export(req: ObsidianReq):
+    """Write the whole roadmap as Markdown notes into <vault>/AutoChecklist/.
+    Point Obsidian's vault at `path` (or the AutoChecklist subfolder) and
+    Graph View renders items↔sections↔tags automatically."""
+    st = get_state()
+    if not st:
+        return JSONResponse({"ok": False, "error": "no state"},
+                            status_code=404)
+    res = obsidian.export_vault(st, req.path)
+    if not res.get("ok"):
+        return JSONResponse(res, status_code=400)
+    return res
 
 
 # Serve the UI

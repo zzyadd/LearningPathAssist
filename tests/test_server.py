@@ -276,3 +276,27 @@ def test_reorganize_endpoint():
         # Ollama offline in tests → deterministic refresh still completes
         assert res["enriched"] == 0
         assert res["total"] >= 1
+
+
+def test_obsidian_export():
+    import tempfile
+    with TestClient(app) as client:
+        ingest(client, {"url": "https://example.com/obs-test",
+                        "manual_text": "supply chain port analytics"})
+        with tempfile.TemporaryDirectory() as td:
+            r = client.post("/api/obsidian/export", json={"path": td})
+            j = r.json()
+            assert j["ok"] and j["files"] >= 2
+            base = os.path.join(td, "AutoChecklist")
+            assert os.path.isdir(os.path.join(base, "Items"))
+            assert os.path.isdir(os.path.join(base, "Sections"))
+            notes = os.listdir(os.path.join(base, "Items"))
+            assert notes and notes[0].endswith(".md")
+            content = open(os.path.join(base, "Items", notes[0]),
+                           encoding="utf-8").read()
+            assert "tags:" in content
+            # section MOCs contain [[wikilinks]] to their items → graph edges
+            secs = os.listdir(os.path.join(base, "Sections"))
+            moc = open(os.path.join(base, "Sections", secs[0]),
+                       encoding="utf-8").read()
+            assert "[[" in moc

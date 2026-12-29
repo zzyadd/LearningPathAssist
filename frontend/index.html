@@ -439,6 +439,11 @@
       <button class="btn" onclick="pickSyncFolder()">📂 اختيار / تغيير مجلد Syncthing</button>
       <div style="font-size:11px;color:var(--muted);line-height:1.6">اختر مجلد SyncthingShared على <b>كل جهاز مرة واحدة</b> — بعدها أي تعديل يتحفظ تلقائياً كملف <code>checklist_vault_data.json</code> وينتقل بين أجهزتك عبر Syncthing. لا يحتاج إنترنت ولا سيرفر.</div>
       <hr class="sep">
+      <div style="font-size:13px;font-weight:700">📝 تصدير إلى Obsidian (Knowledge Graph)</div>
+      <div class="field"><label>مسار الـ Vault على اللابتوب</label><input id="obsVaultPath" dir="ltr" style="text-align:left" placeholder="C:\Users\You\Documents\Obsidian Vault"></div>
+      <button class="btn" onclick="exportObsidian()">📝 Export to Obsidian</button>
+      <div style="font-size:11px;color:var(--muted);line-height:1.6">بيكتب كل عنصر كـ Markdown note بـ wikilinks وجوا فولدر <code>AutoChecklist/</code> — افتح الـ vault في Obsidian ودوس <b>Graph view</b> وهتلاقي الخريطة كلها مربوطة. محتاج السيرفر شغال (بيكتب على اللابتوب).</div>
+      <hr class="sep">
       <div style="font-size:13px;font-weight:700">GitHub Gist Sync (بديل سحابي)</div>
       <div class="field"><label>GitHub Personal Access Token (صلاحية gist فقط)</label><input id="gistToken" type="password" dir="ltr" style="text-align:left" placeholder="ghp_..."></div>
       <div class="field"><label>Gist ID (اتركه فارغاً لإنشاء gist جديد عند أول Push)</label><input id="gistId" dir="ltr" style="text-align:left" placeholder="abcdef1234567890"></div>
@@ -2048,6 +2053,19 @@ function openSyncModal(){
 function toggleLLM(on){
   state.settings.llmEnabled = !!on; saveState();
   toast(on?"🧠 LLM enrichment مفعّل (يشتغل وقت المعالجة بس)":"🧠 LLM enrichment متوقّف — القواعد الحتمية بس");
+}
+async function exportObsidian(){
+  const p=document.getElementById("obsVaultPath").value.trim();
+  if(!p){toast("اكتب مسار الـ Obsidian vault","err");return;}
+  if(!serverOnline){toast("محتاج السيرفر شغال — الـ export بيكتب على اللابتوب","err");return;}
+  toast("⏳ جاري تصدير الـ vault…");
+  try{
+    const r=await fetch(API_BASE+"/api/obsidian/export",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({path:p})});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||"export failed");
+    toast(`📝 تم التصدير — ${j.files} ملف في ${j.path}`);
+  }catch(e){ toast("فشل التصدير: "+(e.message||e),"err"); }
 }
 async function gistPush(){
   const token=document.getElementById("gistToken").value.trim();

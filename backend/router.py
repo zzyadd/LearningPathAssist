@@ -180,6 +180,11 @@ def ingest_payload(payload, insp: extractors.InspectResult,
                "collapsed": False, "order": max_order + 1}
         state.setdefault("sections", []).append(sec)
         sec_id = sec["id"]
+        # persist NOW — get_state() returns a fresh copy each call, so
+        # without this the auto-created section would be lost and the item
+        # would point at a sectionId that doesn't exist (invisible item).
+        from .db import save_state
+        save_state(state)
     if sec_id:
         item["sectionId"] = sec_id
     elif state.get("sections"):
