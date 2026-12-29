@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+beautifulsoup4>=4.12
+# Optional but recommended: real YouTube playlist/channel extraction.
+# Without it the server falls back to YouTube oEmbed (title only).
+yt-dlp>=2024.8.6

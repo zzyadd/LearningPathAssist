@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChecklistVault — مركز التعلم والموارد</title>
+<style>
+  :root{
+    --bg:#0d1117; --card:#161b22; --card2:#1c2129; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent-hover:#79c0ff;
+    --success:#3fb950; --warning:#d29922; --danger:#f85149; --tag-bg:#1f242c;
+    --shadow:0 6px 24px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,sans-serif;
+    font-size:14px; line-height:1.55; min-height:100vh;
+  }
+  a{color:var(--accent);text-decoration:none}
+  a:hover{color:var(--accent-hover);text-decoration:underline}
+  button{font-family:inherit;cursor:pointer}
+  input,select,textarea{font-family:inherit;font-size:13px;color:var(--text);background:#0d1117;border:1px solid var(--border);border-radius:6px;padding:8px 10px;width:100%}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(88,166,255,.15)}
+  textarea{resize:vertical;min-height:70px}
+  ::placeholder{color:var(--muted)}
+
+  /* ===== Header ===== */
+  header.top{
+    position:sticky;top:0;z-index:50;background:rgba(13,17,23,.92);
+    backdrop-filter:blur(10px);border-bottom:1px solid var(--border);
+    padding:14px 22px;
+  }
+  .head-inner{max-width:1280px;margin:0 auto}
+  .head-row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .brand h1{font-size:20px;font-weight:700;display:flex;align-items:center;gap:10px}
+  .brand .logo{font-size:24px}
+  .brand .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .progress-wrap{flex:1;min-width:260px;max-width:420px}
+  .progress-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:5px}
+  .progress-meta .pct{color:var(--accent);font-weight:600}
+  .progress-bar{height:10px;background:var(--border);border-radius:99px;overflow:hidden}
+  .progress-bar>div{height:100%;background:linear-gradient(90deg,#1f6feb,var(--success));border-radius:99px;transition:width .4s ease}
+  .kpi-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .kpi{background:var(--tag-bg);border:1px solid var(--border);border-radius:8px;padding:4px 12px;font-size:12px;color:var(--muted)}
+  .kpi b{color:var(--text);font-size:14px;margin-inline-start:5px}
+  .kpi.warn b{color:var(--warning)} .kpi.danger b{color:var(--danger)} .kpi.ok b{color:var(--success)}
+
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .btn{
+    border:1px solid var(--border);background:var(--card);color:var(--text);
+    padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;
+    transition:all .15s ease;white-space:nowrap;
+  }
+  .btn:hover{background:var(--card2);border-color:var(--muted);transform:translateY(-1px)}
+  .btn.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
+  .btn.primary:hover{background:#388bfd}
+  .btn.danger{color:var(--danger);border-color:#5c2227}
+  .btn.danger:hover{background:rgba(248,81,73,.1)}
+  .btn.sm{padding:4px 10px;font-size:12px;border-radius:6px}
+  .btn.icon{padding:4px 9px}
+  .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+
+  /* ===== Tabs ===== */
+  .tabs{max-width:1280px;margin:16px auto 0;padding:0 22px;display:flex;gap:6px;border-bottom:1px solid var(--border)}
+  .tab{
+    padding:10px 18px;border:1px solid transparent;border-bottom:none;border-radius:10px 10px 0 0;
+    background:transparent;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;
+  }
+  .tab.active{background:var(--card);color:var(--text);border-color:var(--border);margin-bottom:-1px}
+  .tab:hover{color:var(--text)}
+  .tab .count{background:var(--tag-bg);border-radius:99px;padding:1px 8px;font-size:11px;margin-inline-start:6px}
+
+  main{max-width:1280px;margin:0 auto;padding:18px 22px 80px}
+  .view{display:none}
+  .view.active{display:block}
+
+  /* ===== Filter bar ===== */
+  .filter-bar{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:18px}
+  .filter-grid{display:grid;grid-template-columns:2fr repeat(4,1fr) auto;gap:10px}
+  @media(max-width:1100px){.filter-grid{grid-template-columns:1fr 1fr}}
+  @media(max-width:560px){.filter-grid{grid-template-columns:1fr}}
+  .filter-grid label{font-size:11px;color:var(--muted);display:block;margin-bottom:4px}
+  .filter-actions{display:flex;gap:8px;align-items:flex-end}
+  .tag-cloud{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+  .tag-pill{
+    background:var(--tag-bg);border:1px solid var(--border);color:var(--muted);
+    padding:3px 10px;border-radius:99px;font-size:12px;cursor:pointer;transition:all .15s;
+  }
+  .tag-pill:hover{color:var(--text);border-color:var(--muted)}
+  .tag-pill.active{background:rgba(88,166,255,.15);border-color:var(--accent);color:var(--accent-hover)}
+  .filter-hint{font-size:12px;color:var(--muted);margin-top:8px}
+  .filter-hint span{color:var(--accent)}
+
+  /* ===== Sections ===== */
+  .section-card{background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:16px;overflow:hidden}
+  .section-head{
+    display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;user-select:none;
+    background:linear-gradient(180deg,#1a2129,#161b22);
+  }
+  .section-head:hover{background:#1f2630}
+  .chev{transition:transform .2s;color:var(--muted);font-size:12px;min-width:16px}
+  .section-card.closed .chev{transform:rotate(-90deg)}
+  .sec-title{font-size:15px;font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sec-meta{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+  .sec-bar{width:110px;height:7px;background:var(--border);border-radius:99px;overflow:hidden}
+  .sec-bar>div{height:100%;background:var(--success);transition:width .3s}
+  .sec-actions{display:flex;gap:4px}
+  .sec-body{border-top:1px solid var(--border);padding:14px}
+  .section-card.closed .sec-body{display:none}
+  .sec-desc{color:var(--muted);font-size:13px;padding:0 16px 10px;display:none}
+  .section-card:not(.closed) .sec-desc{display:block}
+
+  /* ===== Item cards ===== */
+  .item-card{
+    background:var(--card2);border:1px solid var(--border);border-radius:10px;
+    margin-bottom:10px;overflow:hidden;
+  }
+  .item-top{display:flex;align-items:flex-start;gap:12px;padding:14px 16px}
+  .item-main{flex:1;min-width:0}
+  .item-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .item-title{font-size:15px;font-weight:600}
+  .item-title a{color:var(--text)}
+  .item-title a:hover{color:var(--accent-hover)}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .badge{
+    font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;
+    background:var(--tag-bg);border:1px solid var(--border);color:var(--muted);white-space:nowrap;
+  }
+  .badge.plat{color:#79c0ff;border-color:#1f4e79;background:#12233a}
+  .badge.type{color:#d2a8ff;border-color:#4a2d6b;background:#1f1530}
+  .badge.prio{color:#f0b429;border-color:#5c4716;background:#2a2110}
+  .badge.prio.p1{color:#ff7b72;border-color:#6e2a28;background:#2d1517}
+  .badge.st{color:#a5d6ff;border-color:#1f4e79;background:#12233a}
+  .badge.eff{color:#7ee787;border-color:#1d4d2b;background:#0f2417}
+  .tag-pill.clickable{cursor:pointer}
+  .item-progress{display:flex;align-items:center;gap:10px;margin-top:10px}
+  .mini-bar{flex:1;height:6px;background:var(--border);border-radius:99px;overflow:hidden}
+  .mini-bar>div{height:100%;background:var(--success);transition:width .3s}
+  .item-actions{display:flex;gap:4px;flex-shrink:0}
+
+  .check{
+    width:20px;height:20px;min-width:20px;margin-top:2px;appearance:none;-webkit-appearance:none;
+    border:2px solid var(--border);border-radius:5px;background:transparent;cursor:pointer;
+    position:relative;transition:all .15s;
+  }
+  .check:checked{background:var(--success);border-color:var(--success)}
+  .check:checked::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:700}
+  .check.indeterminate{background:var(--warning);border-color:var(--warning)}
+  .check.indeterminate::after{content:"–";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#000;font-size:14px;font-weight:700}
+  .check:hover{border-color:var(--accent)}
+
+  /* nested checklist */
+  .sub-list{border-top:1px dashed var(--border);padding:10px 16px 12px;margin-inline-start:32px}
+  .sub-row{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(48,54,61,.4)}
+  .sub-row:last-child{border-bottom:none}
+  .sub-title{flex:1;min-width:0;cursor:pointer;word-break:break-word}
+  .sub-title.done{color:var(--muted);text-decoration:line-through}
+  .sub-title a{font-size:12px}
+  .sub-type{font-size:10px;color:var(--muted);background:var(--tag-bg);padding:1px 6px;border-radius:4px;white-space:nowrap}
+  .sub-add{display:flex;gap:8px;margin-top:8px}
+  .sub-add input{flex:1}
+  .item-extra{border-top:1px solid var(--border);padding:10px 16px}
+  .notes-box{width:100%;background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:10px;color:var(--text);font-size:13px;min-height:60px}
+  .saved-note{font-size:11px;color:var(--success);opacity:0;transition:opacity .3s;margin-top:4px}
+  .saved-note.show{opacity:1}
+  .raw-post{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;color:var(--muted);white-space:pre-wrap;word-break:break-word;max-height:140px;overflow:auto;margin-top:8px;direction:ltr;text-align:left}
+  .copy-btn{font-size:11px;color:var(--muted)}
+  .copy-btn:hover{color:var(--accent-hover)}
+
+  /* ===== Watchlist ===== */
+  .wl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+  .wl-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+  .wl-topic{font-size:15px;font-weight:700}
+  .wl-field{font-size:12px;color:var(--muted)}
+  .wl-field b{color:var(--text);font-weight:600}
+  .wl-tags{display:flex;gap:6px;flex-wrap:wrap}
+  .wl-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+
+  /* ===== Modals ===== */
+  .modal-overlay{
+    position:fixed;inset:0;background:rgba(1,4,9,.7);backdrop-filter:blur(4px);
+    display:none;align-items:flex-start;justify-content:center;z-index:100;padding:30px 16px;overflow-y:auto;
+  }
+  .modal-overlay.open{display:flex}
+  .modal{
+    background:var(--card);border:1px solid var(--border);border-radius:14px;
+    width:100%;max-width:640px;box-shadow:var(--shadow);animation:pop .18s ease;
+  }
+  @keyframes pop{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+  .modal-head h2{font-size:16px}
+  .modal-close{background:none;border:none;color:var(--muted);font-size:20px;line-height:1;padding:4px 8px;border-radius:6px}
+  .modal-close:hover{color:var(--text);background:var(--card2)}
+  .modal-body{padding:18px 20px;display:flex;flex-direction:column;gap:14px;max-height:70vh;overflow-y:auto}
+  .modal-foot{padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .form-grid .full{grid-column:1/-1}
+  @media(max-width:560px){.form-grid{grid-template-columns:1fr}}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:600}
+  .warn-banner{
+    background:rgba(210,153,34,.1);border:1px solid var(--warning);color:var(--warning);
+    border-radius:8px;padding:10px 14px;font-size:13px;
+  }
+  .warn-banner button{background:none;border:none;color:var(--accent);font-size:13px;text-decoration:underline;padding:0}
+  .detect-preview{background:#0d1117;border:1px dashed var(--border);border-radius:8px;padding:10px 14px;font-size:12px;color:var(--muted)}
+  .detect-preview b{color:var(--accent-hover)}
+  .checklist-edit{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto}
+  .checklist-edit .ce-row{display:flex;gap:8px;align-items:center}
+  .checklist-edit .ce-row input[type=text]{flex:1}
+  .empty-state{text-align:center;color:var(--muted);padding:60px 20px;font-size:15px}
+  .toast{
+    position:fixed;bottom:24px;inset-inline-start:50%;transform:translateX(50%);background:var(--card2);
+    border:1px solid var(--border);border-radius:10px;padding:12px 22px;font-size:13px;z-index:200;
+    box-shadow:var(--shadow);animation:pop .2s ease;max-width:90vw;
+  }
+  .toast.err{border-color:var(--danger);color:var(--danger)}
+  .hidden{display:none!important}
+  details.adv summary{cursor:pointer;color:var(--accent);font-size:12px;margin-top:4px}
+  hr.sep{border:none;border-top:1px solid var(--border);margin:4px 0}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="head-inner">
+    <div class="head-row">
+      <div class="brand">
+        <h1><span class="logo">🗂️</span> ChecklistVault <span style="font-size:12px;color:var(--muted);font-weight:400">مركز التعلم والموارد</span></h1>
+        <div class="sub">Local-first personal learning hub — كل بياناتك محفوظة في متصفحك فقط</div>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="progLabel">0 / 0 (0%)</span>
+          <span class="pct" id="progPct">0%</span>
+        </div>
+        <div class="progress-bar"><div id="progBar" style="width:0%"></div></div>
+        <div class="kpi-row" id="kpiRow"></div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" onclick="openQuickCapture()">+ Quick Capture (رابط / منشور / مسار)</button>
+      <button class="btn" onclick="openAddSection()">+ Add Section</button>
+      <button class="btn" onclick="openSyncModal()">⇅ Multi-Device Sync</button>
+      <button class="btn" id="btnAI" onclick="toggleAI()">🧠 AI Engine</button>
+      <select class="btn" id="aiModelSel" onchange="setAIModel(this.value)" title="موديل الـ AI المحلي — الأحجام الأكبر أذكى لكن أبطأ وأثقل"></select>
+      <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
+      <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
+      <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
+      <button class="btn danger" onclick="resetSeed()">↺ Reset to Seed Data</button>
+    </div>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-view="roadmap" onclick="switchTab('roadmap')">🗺️ Active Roadmap <span class="count" id="tabRoadmapCount">0</span></button>
+  <button class="tab" data-view="watchlist" onclick="switchTab('watchlist')">🔭 Future Research & Data Collection <span class="count" id="tabWlCount">0</span></button>
+</div>
+
+<main>
+  <!-- ============ TAB 1: ROADMAP ============ -->
+  <section id="view-roadmap" class="view active">
+    <div class="filter-bar">
+      <div class="filter-grid">
+        <div class="field" style="grid-column:span 2">
+          <label>🔍 بحث مباشر</label>
+          <input id="fSearch" type="text" placeholder="ابحث في العنوان، الرابط، الملاحظات، الوسوم، الأقسام الفرعية…" oninput="onFilter()">
+        </div>
+        <div class="field"><label>المنصة</label><select id="fPlatform" onchange="onFilter()"></select></div>
+        <div class="field"><label>نوع المورد</label><select id="fType" onchange="onFilter()"></select></div>
+        <div class="field"><label>الحالة</label><select id="fStatus" onchange="onFilter()"></select></div>
+        <div class="field"><label>الأولوية</label><select id="fPriority" onchange="onFilter()"></select></div>
+        <div class="field"><label>الترتيب</label><select id="fSort" onchange="onFilter()">
+          <option value="priority">Priority Score (High → Low)</option>
+          <option value="completion">Completion %</option>
+          <option value="newest">Date Added (Newest)</option>
+          <option value="platform">Platform</option>
+          <option value="effort">Effort Estimate</option>
+        </select></div>
+        <div class="filter-actions">
+          <button class="btn sm" onclick="expandAll()">Expand All</button>
+          <button class="btn sm" onclick="collapseAll()">Collapse All</button>
+          <button class="btn sm" onclick="clearFilters()">مسح الفلاتر</button>
+        </div>
+      </div>
+      <div class="tag-cloud" id="tagCloud"></div>
+      <div class="filter-hint" id="filterHint"></div>
+    </div>
+    <div id="sectionsWrap"></div>
+  </section>
+
+  <!-- ============ TAB 2: WATCHLIST ============ -->
+  <section id="view-watchlist" class="view">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+      <div style="color:var(--muted);font-size:13px">مواضيع وأفكار للبحث وجمع البيانات مستقبلاً — اضغط Promote لنقلها إلى الخريطة النشطة.</div>
+      <button class="btn primary" onclick="openAddWatchlist()">+ Add Watchlist Topic</button>
+    </div>
+    <div class="wl-grid" id="wlGrid"></div>
+  </section>
+</main>
+
+<!-- ============ QUICK CAPTURE MODAL ============ -->
+<div class="modal-overlay" id="mQuickCapture">
+  <div class="modal">
+    <div class="modal-head"><h2>⚡ Quick Capture</h2><button class="modal-close" onclick="closeModal('mQuickCapture')">✕</button></div>
+    <div class="modal-body">
+      <div id="dupWarn" class="warn-banner hidden"></div>
+      <div class="detect-preview" id="detectPreview">الصق رابطاً أو نص منشور أو مسار ملف — سيتم اكتشاف المنصة والنوع تلقائياً.</div>
+      <div class="form-grid">
+        <div class="field full"><label>الرابط / المسار المحلي / عنوان المورد *</label><input id="qcTitle" placeholder="https://youtube.com/... أو C:\Study\... أو عنوان المورد"></div>
+        <div class="field"><label>المنصة (تلقائي)</label><select id="qcPlatform"><option value="">— اكتشاف تلقائي —</option></select></div>
+        <div class="field"><label>نوع المورد (تلقائي)</label><select id="qcType"></select></div>
+        <div class="field"><label>القسم</label><select id="qcSection"></select></div>
+        <div class="field"><label>الحالة</label><select id="qcStatus"></select></div>
+        <div class="field"><label>تقدير الجهد</label><select id="qcEffort"></select></div>
+        <div class="field"><label>الأولوية اليدوية (+/-)</label><input id="qcBoost" type="number" min="-20" max="20" value="0"></div>
+        <div class="field"><label>الوسوم (افصل بفاصلة)</label><input id="qcTags" placeholder="AI, Data Engineering"></div>
+        <div class="field full"><label>نص المنشور الخام (لمنصات التواصل — سيُستخرج منه الروابط تلقائياً)</label><textarea id="qcRaw" placeholder="الصق نص المنشور هنا… أي روابط http(s) ستُضاف كعناصر فرعية قابلة للترقية"></textarea></div>
+        <div class="field full" id="qcPlaylistWrap" style="display:none">
+          <label>أسطر دروس / فيديوهات (واحد لكل سطر) — أو أدخل عدد الدروس أدناه</label>
+          <textarea id="qcLines" placeholder="Lesson 1: Introduction&#10;Lesson 2: Deep Dive…"></textarea>
+        </div>
+        <div class="field" id="qcCountWrap" style="display:none"><label>أو عدد الدروس (يولّد عناصر مرقّمة)</label><input id="qcCount" type="number" min="1" max="200" placeholder="مثال: 12"></div>
+        <div class="field full" id="qcFilesWrap" style="display:none">
+          <label>أسماء / مسارات الملفات داخل المجلد (واحد لكل سطر)</label>
+          <textarea id="qcFiles" placeholder="chapter1.pdf&#10;notes.md&#10;demo.mp4"></textarea>
+        </div>
+        <div class="field full"><label>ملاحظات</label><textarea id="qcNotes" placeholder="ملاحظاتك الأولية…"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mQuickCapture')">إلغاء</button>
+      <button class="btn primary" onclick="submitQuickCapture()">حفظ المورد</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ ADD SECTION MODAL ============ -->
+<div class="modal-overlay" id="mAddSection">
+  <div class="modal">
+    <div class="modal-head"><h2>+ Add Section</h2><button class="modal-close" onclick="closeModal('mAddSection')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>عنوان القسم *</label><input id="asTitle" placeholder="مثال: Data Engineering Pipeline"></div>
+      <div class="field"><label>الوصف</label><textarea id="asDesc" placeholder="وصف مختصر لهذا القسم…"></textarea></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mAddSection')">إلغاء</button>
+      <button class="btn primary" onclick="submitSection()">إنشاء القسم</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ EDIT SECTION MODAL ============ -->
+<div class="modal-overlay" id="mEditSection">
+  <div class="modal">
+    <div class="modal-head"><h2>✏️ Edit Section</h2><button class="modal-close" onclick="closeModal('mEditSection')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="esId">
+      <div class="field"><label>عنوان القسم</label><input id="esTitle"></div>
+      <div class="field"><label>الوصف</label><textarea id="esDesc"></textarea></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mEditSection')">إلغاء</button>
+      <button class="btn primary" onclick="submitEditSection()">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ EDIT ITEM MODAL ============ -->
+<div class="modal-overlay" id="mEditItem">
+  <div class="modal">
+    <div class="modal-head"><h2>✏️ Edit Resource</h2><button class="modal-close" onclick="closeModal('mEditItem')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="eiId">
+      <div class="warn-banner hidden" id="eiDupWarn"></div>
+      <div class="form-grid">
+        <div class="field full"><label>العنوان *</label><input id="eiTitle"></div>
+        <div class="field full"><label>الرابط / المسار</label><input id="eiUrl" dir="ltr" style="text-align:left"></div>
+        <div class="field"><label>المنصة</label><select id="eiPlatform"></select></div>
+        <div class="field"><label>نوع المورد</label><select id="eiType"></select></div>
+        <div class="field"><label>القسم</label><select id="eiSection"></select></div>
+        <div class="field"><label>الحالة</label><select id="eiStatus"></select></div>
+        <div class="field"><label>تقدير الجهد</label><select id="eiEffort"></select></div>
+        <div class="field"><label>الأولوية اليدوية (+/-)</label><input id="eiBoost" type="number" min="-20" max="20"></div>
+        <div class="field"><label>الوسوم (افصل بفاصلة)</label><input id="eiTags"></div>
+        <div class="field full"><label>ملاحظات / رؤى</label><textarea id="eiNotes"></textarea></div>
+        <div class="field full">
+          <label>قائمة المهام الفرعية</label>
+          <div class="checklist-edit" id="eiChecklist"></div>
+          <div class="sub-add" style="margin-top:8px">
+            <input id="eiSubNew" placeholder="أضف عنصر فرعي جديد…">
+            <button class="btn sm" onclick="addEditSubItem()">+ Add</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" onclick="deleteItemFromEdit()">🗑 Delete</button>
+      <button class="btn" onclick="closeModal('mEditItem')">إلغاء</button>
+      <button class="btn primary" onclick="submitEditItem()">حفظ التغييرات</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SYNC MODAL ============ -->
+<div class="modal-overlay" id="mSync">
+  <div class="modal">
+    <div class="modal-head"><h2>⇅ Multi-Device Sync</h2><button class="modal-close" onclick="closeModal('mSync')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>آخر مزامنة: <span id="lastSync">—</span></label></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="exportJSON()">⬇ Export JSON Backup</button>
+        <label class="btn" style="cursor:pointer">⬆ Import JSON Backup<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
+      </div>
+      <hr class="sep">
+      <div style="font-size:13px;font-weight:700">📂 مجلد Syncthing — المزامنة الموصى بها</div>
+      <div class="field"><label>الحالة: <span id="fsStatus">—</span></label></div>
+      <button class="btn" onclick="pickSyncFolder()">📂 اختيار / تغيير مجلد Syncthing</button>
+      <div style="font-size:11px;color:var(--muted);line-height:1.6">اختر مجلد SyncthingShared على <b>كل جهاز مرة واحدة</b> — بعدها أي تعديل يتحفظ تلقائياً كملف <code>checklist_vault_data.json</code> وينتقل بين أجهزتك عبر Syncthing. لا يحتاج إنترنت ولا سيرفر.</div>
+      <hr class="sep">
+      <div style="font-size:13px;font-weight:700">GitHub Gist Sync (بديل سحابي)</div>
+      <div class="field"><label>GitHub Personal Access Token (يُحفظ محلياً فقط — صلاحية gist)</label><input id="gistToken" type="password" dir="ltr" style="text-align:left" placeholder="ghp_..."></div>
+      <div class="field"><label>Gist ID (اتركه فارغاً لإنشاء gist جديد عند أول Push)</label><input id="gistId" dir="ltr" style="text-align:left" placeholder="abcdef1234567890"></div>
+      <div style="font-size:11px;color:var(--muted)">أنشئ Token من GitHub → Settings → Developer settings → Personal access tokens (classic) مع صلاحية <code>gist</code>.</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" onclick="gistPush()">☁️ Push to Gist</button>
+        <button class="btn" onclick="gistPull()">⬇ Pull from Gist</button>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeModal('mSync')">إغلاق</button></div>
+  </div>
+</div>
+
+<!-- ============ WATCHLIST MODAL ============ -->
+<div class="modal-overlay" id="mWatchlist">
+  <div class="modal">
+    <div class="modal-head"><h2>🔭 Watchlist Topic</h2><button class="modal-close" onclick="closeModal('mWatchlist')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="wlId">
+      <div class="form-grid">
+        <div class="field full"><label>الموضوع / الفكرة *</label><input id="wlTopic"></div>
+        <div class="field"><label>الأولوية</label><select id="wlPriority"><option>P1</option><option selected>P2</option><option>P3</option></select></div>
+        <div class="field"><label>الحالة</label><select id="wlStatus"><option>Idea</option><option>Researching</option><option>Ready to Promote</option></select></div>
+        <div class="field full"><label>وسوم المجال (افصل بفاصلة)</label><input id="wlTags" placeholder="Supply Chain, AI"></div>
+        <div class="field full"><label>الفرضية / السؤال البحثي</label><textarea id="wlHyp" placeholder="ما الذي أريد معرفته أو جمع بيانات عنه؟"></textarea></div>
+        <div class="field full"><label>المصادر المستهدفة</label><input id="wlSources" placeholder="روابط أو أماكن للتحقق منها"></div>
+        <div class="field full"><label>ملاحظات</label><textarea id="wlNotes"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mWatchlist')">إلغاء</button>
+      <button class="btn primary" onclick="submitWatchlist()">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ CONFIRM MODAL ============ -->
+<div class="modal-overlay" id="mConfirm">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-head"><h2 id="cfTitle">تأكيد</h2><button class="modal-close" onclick="closeModal('mConfirm')">✕</button></div>
+    <div class="modal-body"><div id="cfBody" style="color:var(--muted)"></div></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mConfirm')">إلغاء</button>
+      <button class="btn danger" id="cfOk">تأكيد الحذف</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+
+<script>
+/* =====================================================================
+   ChecklistVault — Local-first learning hub
+   Single-file app. All state in localStorage key "checklist_vault_v1".
+   ===================================================================== */
+"use strict";
+
+const LS_KEY = "checklist_vault_v1";
+const VERSION = "1.0";
+
+const PLATFORMS = ["YouTube","Udemy","Coursera","GitHub","LinkedIn","Facebook","Reddit","TikTok","Local PC","Web"];
+const TYPES = ["Video","Playlist","Channel","Course","Repo","Social Post","Folder","PDF","MD","TXT"];
+const STATUSES = ["Inbox","To Review","In Progress","Done","Archived"];
+const EFFORTS = ["5m","15m","30m","1h","3h","10h+","Multi-week"];
+const CATEGORIES = ["Core Tech","Business Domain","Tools & DevOps","General"];
+const EFFORT_ORDER = {"5m":1,"15m":2,"30m":3,"1h":4,"3h":5,"10h+":6,"Multi-week":7};
+
+/* ---------------- State ---------------- */
+let state = null;
+let filters = {search:"",platform:"",type:"",status:"",priority:"",tag:"",sort:"priority"};
+let confirmCb = null;
+
+function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+function now(){ return new Date().toISOString(); }
+
+/* ================= Backend API bridge (FastAPI + SQLite) =================
+   If server.py is running on :8000 the app uses it for state + link
+   ingestion; otherwise it silently falls back to localStorage/Syncthing. */
+const API_BASE = "http://localhost:8000";
+let serverOnline = false, apiSaveTimer = null;
+
+async function checkServer(){
+  try{
+    const r = await fetch(API_BASE+"/api/health",{signal:AbortSignal.timeout(1800)});
+    serverOnline = r.ok;
+  }catch(e){ serverOnline = false; }
+  return serverOnline;
+}
+function apiSave(){
+  if(!serverOnline) return;
+  clearTimeout(apiSaveTimer);
+  apiSaveTimer = setTimeout(()=>{
+    fetch(API_BASE+"/api/state",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(state)}).catch(()=>{});
+  },500);
+}
+function ensureSectionByTitle(name){
+  if(!name) return state.sections[0]?state.sections[0].id:"";
+  let s=state.sections.find(x=>x.title.toLowerCase()===name.toLowerCase());
+  if(!s){
+    const max=Math.max(0,...state.sections.map(x=>x.order));
+    s={id:uid("sec"),title:name,desc:"",collapsed:false,order:max+1};
+    state.sections.push(s);
+  }
+  return s.id;
+}
+
+function defaultState(){
+  return {
+    version: VERSION,
+    settings:{ gistToken:"", gistId:"", autoTagEnabled:true, lastSyncedAt:null, aiEnabled:false, aiModel:"" },
+    sections:[], items:[], watchlist:[]
+  };
+}
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw){ state = seedState(); saveState(); return; }
+    const s = JSON.parse(raw);
+    if(!s.sections || !s.items || !s.watchlist){ state = seedState(); saveState(); return; }
+    s.settings = Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""}, s.settings||{});
+    state = s;
+  }catch(e){ state = seedState(); saveState(); }
+}
+function saveState(){
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+  scheduleFolderSave(); // auto-write into the linked Syncthing folder (if any)
+  apiSave();            // push to FastAPI/SQLite backend if online
+}
+
+/* ---------------- Seed data ---------------- */
+function seedState(){
+  const s = defaultState();
+  s.sections = [
+    {id:"sec_1",title:"Core Tech — Data & AI Engineering",desc:"المسار التقني الأساسي: هندسة البيانات والذكاء الاصطناعي",collapsed:false,order:1},
+    {id:"sec_2",title:"Business Intelligence — Supply Chain & Finance",desc:"تطبيقات BI في سلاسل الإمداد والمالية والإدارة",collapsed:false,order:2},
+    {id:"sec_3",title:"Tools, GitHub & Local Resources",desc:"مستودعات وأدوات وملفات محلية",collapsed:false,order:3}
+  ];
+  s.items = [
+    mkSeed("sec_1","Modern Data Stack Project — dbt + Airflow + Snowflake","https://www.youtube.com/playlist?list=PLexample123","YouTube","Playlist","Core Tech",["Data Engineering","dbt","Airflow","Snowflake"],"In Progress","3h",72,
+      "مشروع عملي متكامل لبناء خط أنابيب بيانات حديث.",
+      ["Watch: Intro & architecture overview","Lesson: dbt models & tests","Lesson: Airflow DAGs & scheduling","Lesson: Snowflake loading & transforms"],
+      [{title:"Lesson: Snowflake loading & transforms",urlOrPath:"",subType:"Video",done:true}]),
+    mkSeed("sec_1","3Blue1Brown — Attention in Transformers (Attention Is All You Need)","https://www.youtube.com/watch?v=dQw4w9WgXcQ","YouTube","Video","Core Tech",["AI","Transformers","Deep Learning"],"To Review","30m",88,
+      "شرح بصري ممتاز لآلية الانتباه في المحولات — أساسي لفهم LLMs.",
+      ["Watch video & take summary notes"]),
+    mkSeed("sec_2","Made With ML — End-to-End MLOps Repository","https://github.com/GokuMohandas/Made-With-ML","GitHub","Repo","Core Tech",["AI","MLOps","Data Engineering"],"To Review","10h+",81,
+      "مشروع MLOps كامل من البيانات إلى النشر — مراجعة لأنماط قابلة لإعادة الاستخدام.",
+      []),
+    mkSeed("sec_2","LinkedIn Post: LLM Use-Cases in Supply Chain Planning","https://www.linkedin.com/posts/example-supply-chain-llm","LinkedIn","Social Post","Business Domain",["AI","Supply Chain","LLM"],"Inbox","15m",77,
+      "منشور عن تطبيقات نماذج اللغة الكبيرة في تخطيط سلاسل الإمداد.",
+      ["Read / Watch the post & capture key insights","Extracted Link: https://example.com/supply-chain-llm-case","Extracted Link: https://example.com/sc-benchmarks"]),
+    mkSeed("sec_3","Data Analysis with Python — Full Course","https://www.coursera.org/learn/data-analysis-python","Coursera","Course","Core Tech",["Data Science","Python","Analytics"],"In Progress","Multi-week",64,
+      "دورة شاملة في تحليل البيانات بلغة بايثون.",
+      ["Module 1: Python basics for data","Module 2: Pandas & dataframes","Module 3: Visualization","Module 4: Statistical analysis","Module 5: Capstone project"]),
+    mkSeed("sec_3","C:\\Study\\SupplyChain_BI","C:\\Study\\SupplyChain_BI","Local PC","Folder","Business Domain",["Supply Chain","Analytics","BI"],"In Progress","10h+",69,
+      "مجلد محلي يضم ملفات PDF وملاحظات وفيديوهات عن تحليلات سلاسل الإمداد.",
+      ["Read: supply_chain_kpis.pdf","Review: port_analytics_notes.md","Watch: dashboard_demo.mp4"])
+  ];
+  // fix first item: mark 1 of 4 done via subType fix below
+  s.items[0].checklist[0].done = false;
+  s.watchlist = [
+    {id:"wl_1",topic:"Maritime Logistics & Port Analytics KPIs",domainTags:["Supply Chain","Analytics"],hypothesisOrQuestion:"ما هي أهم مؤشرات الأداء في موانئ الحاويات وكيف تُقاس رقمياً؟",targetSources:"Reports, port authority dashboards, academic papers",priority:"P1",status:"Researching",notes:"",createdAt:now()},
+    {id:"wl_2",topic:"Local LLM / GraphRAG Benchmarks for BI Assistants",domainTags:["AI","Data Engineering"],hypothesisOrQuestion:"أي نموذج محلي + GraphRAG يعطي أفضل إجابات على بيانات مستودع مؤسسي؟",targetSources:"HuggingFace leaderboards, local LLM benchmarks",priority:"P2",status:"Idea",notes:"",createdAt:now()}
+  ];
+  return s;
+}
+function mkSeed(sec,title,url,platform,type,cat,tags,status,effort,boost,notes,lines,doneFlags){
+  const checklist = (lines||[]).map((t,i)=>({id:uid("sub"),title:t,urlOrPath:"",subType:"Lesson",done:!!(doneFlags&&doneFlags[i])}));
+  if(!checklist.length){
+    const def = type==="Video"?"Watch video & take summary notes":type==="Repo"?null:type==="Social Post"?"Read / Watch the post & capture key insights":"Open resource & review contents";
+    if(def) checklist.push({id:uid("sub"),title:def,urlOrPath:"",subType:"Task",done:false});
+  }
+  if(type==="Repo"){
+    ["Read README & understand architecture","Inspect core folders & dependencies","Test / run example locally","Extract reusable patterns / insights"]
+      .forEach(t=>checklist.push({id:uid("sub"),title:t,urlOrPath:"",subType:"Task",done:false}));
+  }
+  return {id:uid("item"),sectionId:sec,title,urlOrPath:url,platform,resourceType:type,category:cat,
+    tags,status,effort,priorityScore:0,priorityLevel:"P4 Low",manualPriorityBoost:boost,
+    notes,rawPostText:"",checklist,createdAt:now(),updatedAt:now()};
+}
+
+/* ---------------- Auto-detection ---------------- */
+function detectPlatformAndType(input){
+  const v = (input||"").trim();
+  const lower = v.toLowerCase();
+  // Local path
+  if(/^(file:\/\/\/|[a-zA-Z]:[\\\/]|\/home\/|\/Users\/|\/mnt\/)/.test(v) || /\.(pdf|md|txt|mp4|mkv|avi)$/i.test(v)){
+    let type = "Folder";
+    if(/\.pdf$/i.test(v)) type="PDF"; else if(/\.md$/i.test(v)) type="MD";
+    else if(/\.txt$/i.test(v)) type="TXT";
+    else if(/\.(mp4|mkv|avi)$/i.test(v)) type="Video";
+    return {platform:"Local PC",resourceType:type,isLocal:true};
+  }
+  if(/youtu\.be\//.test(lower) || /youtube\.com/.test(lower)){
+    const isChannel = /youtube\.com\/(?:@|channel\/|c\/|user\/)/.test(lower);
+    const isPlaylist = /[?&]list=/.test(lower);
+    let type = "Video";
+    if(isPlaylist) type="Playlist"; else if(isChannel) type="Channel";
+    return {platform:"YouTube",resourceType:type};
+  }
+  if(/udemy\.com/.test(lower)) return {platform:"Udemy",resourceType:"Course"};
+  if(/coursera\.org/.test(lower)) return {platform:"Coursera",resourceType:"Course"};
+  if(/github\.com/.test(lower)) return {platform:"GitHub",resourceType:"Repo"};
+  if(/linkedin\.com/.test(lower)) return {platform:"LinkedIn",resourceType:"Social Post"};
+  if(/facebook\.com|fb\.watch/.test(lower)) return {platform:"Facebook",resourceType:"Social Post"};
+  if(/reddit\.com/.test(lower)) return {platform:"Reddit",resourceType:"Social Post"};
+  if(/tiktok\.com/.test(lower)) return {platform:"TikTok",resourceType:"Social Post"};
+  if(/^https?:\/\//i.test(v)) return {platform:"Web",resourceType:"Video"};
+  return {platform:"Web",resourceType:"Video"};
+}
+
+/* Normalize URL: strip tracking params & trailing slash */
+function normalizeUrl(u){
+  try{
+    const url = new URL(u);
+    const junk = /^utm_|^si$|^fbclid$|^gclid$|^mc_.*$/;
+    [...url.searchParams.keys()].forEach(k=>{ if(junk.test(k)) url.searchParams.delete(k); });
+    let s = url.toString();
+    if(s.endsWith("/") && url.pathname==="/") s = s.slice(0,-1);
+    return s;
+  }catch(e){ return (u||"").replace(/\/+$/,""); }
+}
+function findDuplicate(urlOrPath){
+  const n = normalizeUrl(urlOrPath||"");
+  if(!n) return null;
+  return state.items.find(it=>normalizeUrl(it.urlOrPath)===n) || null;
+}
+
+/* Extract all URLs from raw text */
+function extractUrls(text){
+  const re = /https?:\/\/[^\s<>"'()\[\]{}]+/gi;
+  const out=[]; let m;
+  while((m=re.exec(text||""))!==null){
+    let u=m[0].replace(/[.,;:!?]+$/,"");
+    if(!out.includes(u)) out.push(u);
+  }
+  return out;
+}
+
+/* ---------------- Tagging & scoring engine ---------------- */
+const TAG_DICT = {
+  "AI":            ["ai","llm","rag","transformer","agent","vlm","nlp","gpt","ollama","fine-tuning","fine tuning","embedding","chatgpt","machine learning model"],
+  "Data Science":  ["data science","machine learning","ml ","pytorch","scikit","statistics","modelling","modeling","apriori","regression","classification"],
+  "Data Engineering":["data engineering","spark","kafka","airflow","dbt","pipeline","etl","snowflake","bigquery","docker","kubernetes","argocd","cassandra","neo4j","redis","cap theorem","sql","postgres","postgis","data stack","warehouse","orchestration"],
+  "Analytics":     ["analytics","bi","power bi","powerbi","tableau","dashboard","excel","kpi","maven","visualization","reporting"],
+  "Supply Chain":  ["supply chain","logistics","inventory","shipping","port","cscp","cpim","cltd","procurement","warehouse","freight","maritime"],
+  "Finance":       ["finance","banking","accounting","pnl","cash flow","valuation","trading","candlestick","risk","investment","ledger"],
+  "Management":    ["management","strategy","leadership","erp","roadmap","product","saas","b2b","operations management"],
+  "Operations":    ["operations","optimization","process","automation","scheduling","quality","sla","lean","six sigma"]
+};
+const TECH_PILLARS = ["AI","Data Science","Data Engineering","Analytics"];
+const BUSINESS_DOMAINS = ["Supply Chain","Finance","Management","Operations"];
+
+function autoTags(text){
+  const t = " "+(text||"").toLowerCase()+" ";
+  const tags=[];
+  for(const tag in TAG_DICT){
+    if(TAG_DICT[tag].some(k=>t.includes(k))) tags.push(tag);
+  }
+  return tags;
+}
+function computePriority(item){
+  const text = [item.title,item.urlOrPath,item.notes,item.rawPostText,(item.tags||[]).join(" ")].join(" ").toLowerCase();
+  let score = 0, techHit=false, bizHit=false;
+  for(const tag of TECH_PILLARS){ if(TAG_DICT[tag].some(k=>text.includes(k))){score+=30;techHit=true;} }
+  score = Math.min(score,50);
+  for(const tag of BUSINESS_DOMAINS){ if(TAG_DICT[tag].some(k=>text.includes(k))){score+=25;bizHit=true;} }
+  score = Math.min(score,35);
+  if(techHit&&bizHit) score+=15;
+  if(["Course","Playlist","Repo","Folder"].includes(item.resourceType)) score+=5;
+  score += item.manualPriorityBoost||0;
+  score = Math.max(0,Math.min(100,score));
+  const level = score>=80?"P1 Critical":score>=60?"P2 High":score>=35?"P3 Medium":"P4 Low";
+  return {score,level};
+}
+function levelForScore(s){ return s>=80?"P1 Critical":s>=60?"P2 High":s>=35?"P3 Medium":"P4 Low"; }
+function refreshPriority(item){
+  const p = computePriority(item);
+  // If AI scored this item, blend deterministic + AI 50/50.
+  let score = (item.aiScored && typeof item.aiPriority==="number")
+    ? Math.round((p.score + item.aiPriority)/2) : p.score;
+  item.priorityScore=score; item.priorityLevel=levelForScore(score);
+}
+function refreshAllPriorities(){ state.items.forEach(refreshPriority); }
+
+/* ---------------- Progress ---------------- */
+function itemProgress(it){
+  const subs = it.checklist||[];
+  if(!subs.length) return it.status==="Done"?{done:1,total:1,pct:100}:{done:0,total:1,pct:0};
+  const done = subs.filter(s=>s.done).length;
+  return {done,total:subs.length,pct:Math.round(done/subs.length*100)};
+}
+function globalProgress(){
+  let done=0,total=0;
+  state.items.forEach(it=>{const p=itemProgress(it);done+=p.done;total+=p.total;});
+  return {done,total,pct:total?Math.round(done/total*100):0};
+}
+
+/* ---------------- Rendering ---------------- */
+function esc(s){ return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function renderAll(){
+  renderHeader(); renderFilters(); renderSections(); renderWatchlist();
+  document.getElementById("tabRoadmapCount").textContent = state.items.length;
+  document.getElementById("tabWlCount").textContent = state.watchlist.length;
+}
+
+function renderHeader(){
+  const g = globalProgress();
+  document.getElementById("progLabel").textContent = `${g.done} / ${g.total} (${g.pct}%)`;
+  document.getElementById("progPct").textContent = g.pct+"%";
+  document.getElementById("progBar").style.width = g.pct+"%";
+  const inProg = state.items.filter(i=>i.status==="In Progress").length;
+  const future = state.watchlist.length;
+  const p1 = state.items.filter(i=>i.priorityLevel==="P1 Critical").length;
+  const res = state.items.length;
+  const doneItems = state.items.filter(i=>i.status==="Done").length;
+  document.getElementById("kpiRow").innerHTML = `
+    <span class="kpi">📦 الموارد <b>${res}</b></span>
+    <span class="kpi ok">✅ المكتمل <b>${doneItems}</b></span>
+    <span class="kpi warn">🔄 قيد التنفيذ <b>${inProg}</b></span>
+    <span class="kpi">🔭 قائمة المستقبل <b>${future}</b></span>
+    <span class="kpi danger">🔥 P1 حرج <b>${p1}</b></span>
+    <span class="kpi" id="apiChip" title="حالة السيرفر المحلي">🖥️ API: ${serverOnline?"ONLINE":"OFFLINE"}</span>
+    <span class="kpi" id="aiChip" title="حالة محرك الذكاء الاصطناعي المحلي">🧠 AI: ${aiLabel()}</span>`;
+  updateAIButtons();
+}
+
+function renderFilters(){
+  fillSelect("fPlatform",["All",...PLATFORMS],filters.platform,v=>v==="All"?"":v);
+  fillSelect("fType",["All",...TYPES,"Web Page"],filters.type,v=>v==="All"?"":v);
+  fillSelect("fStatus",["All",...STATUSES],filters.status,v=>v==="All"?"":v);
+  fillSelect("fPriority",["All","P1 Critical","P2 High","P3 Medium","P4 Low"],filters.priority,v=>v==="All"?"":v);
+  // tag cloud
+  const counts={};
+  state.items.forEach(it=>(it.tags||[]).forEach(t=>counts[t]=(counts[t]||0)+1));
+  const cloud = document.getElementById("tagCloud");
+  cloud.innerHTML = Object.keys(counts).sort().map(t=>
+    `<span class="tag-pill clickable ${filters.tag===t?'active':''}" onclick="toggleTagFilter('${esc(t)}')">${esc(t)} (${counts[t]})</span>`).join("");
+}
+function fillSelect(id,opts,current,normalize){
+  const sel=document.getElementById(id);
+  const val = current==="All"?"":current;
+  sel.innerHTML = opts.map(o=>{
+    const v = normalize?normalize(o):o;
+    const label = o==="All"?"الكل":o;
+    return `<option value="${esc(v)}" ${v===val?"selected":""}>${esc(label)}</option>`;
+  }).join("");
+}
+function toggleTagFilter(t){ filters.tag = filters.tag===t?"":t; onFilter(); }
+function onFilter(){
+  filters.search=document.getElementById("fSearch").value.trim().toLowerCase();
+  filters.platform=document.getElementById("fPlatform").value;
+  filters.type=document.getElementById("fType").value;
+  filters.status=document.getElementById("fStatus").value;
+  filters.priority=document.getElementById("fPriority").value;
+  filters.sort=document.getElementById("fSort").value;
+  renderSections(); renderFilters();
+}
+function clearFilters(){
+  filters={search:"",platform:"",type:"",status:"",priority:"",tag:"",sort:"priority"};
+  document.getElementById("fSearch").value="";
+  onFilter();
+}
+function expandAll(){ state.sections.forEach(s=>s.collapsed=false); saveState(); renderSections(); }
+function collapseAll(){ state.sections.forEach(s=>s.collapsed=true); saveState(); renderSections(); }
+function switchTab(v){
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.view===v));
+  document.getElementById("view-roadmap").classList.toggle("active",v==="roadmap");
+  document.getElementById("view-watchlist").classList.toggle("active",v==="watchlist");
+}
+
+/* ---------- item matching ---------- */
+function itemMatches(it){
+  if(filters.platform && it.platform!==filters.platform) return false;
+  if(filters.type && it.resourceType!==filters.type) return false;
+  if(filters.status && it.status!==filters.status) return false;
+  if(filters.priority && it.priorityLevel!==filters.priority) return false;
+  if(filters.tag && !(it.tags||[]).includes(filters.tag)) return false;
+  if(filters.search){
+    const hay=[it.title,it.urlOrPath,it.notes,it.rawPostText,it.category,(it.tags||[]).join(" "),
+      ...(it.checklist||[]).map(c=>c.title)].join(" ").toLowerCase();
+    if(!hay.includes(filters.search)) return false;
+  }
+  return true;
+}
+function sortItems(arr){
+  const a=[...arr];
+  switch(filters.sort){
+    case "priority": a.sort((x,y)=>y.priorityScore-x.priorityScore); break;
+    case "completion": a.sort((x,y)=>itemProgress(y).pct-itemProgress(x).pct); break;
+    case "newest": a.sort((x,y)=>new Date(y.createdAt)-new Date(x.createdAt)); break;
+    case "platform": a.sort((x,y)=>x.platform.localeCompare(y.platform)); break;
+    case "effort": a.sort((x,y)=>(EFFORT_ORDER[y.effort]||0)-(EFFORT_ORDER[x.effort]||0)); break;
+  }
+  return a;
+}
+
+function renderSections(){
+  const wrap=document.getElementById("sectionsWrap");
+  const secs=[...state.sections].sort((a,b)=>a.order-b.order);
+  let visibleItems=0, html="";
+  for(const sec of secs){
+    const items=sortItems(state.items.filter(i=>i.sectionId===sec.id && itemMatches(i)));
+    const allSecItems=state.items.filter(i=>i.sectionId===sec.id);
+    const sp=itemProgressAll(allSecItems);
+    const hasAny = allSecItems.length>0;
+    // keep section visible if it has no items? show only sections with matching items OR no filters active
+    const filtering = filters.search||filters.platform||filters.type||filters.status||filters.priority||filters.tag;
+    if(items.length===0 && filtering) continue;
+    visibleItems+=items.length;
+    html+=`<div class="section-card ${sec.collapsed?'closed':''}" data-sec="${sec.id}">
+      <div class="section-head" onclick="toggleSection('${sec.id}')">
+        <span class="chev">▼</span>
+        <span class="sec-title">${esc(sec.title)}</span>
+        <div class="sec-meta">
+          <span class="sec-bar"><div style="width:${sp.pct}%"></div></span>
+          <span>${items.length}/${allSecItems.length} · ${sp.pct}%</span>
+        </div>
+        <div class="sec-actions" onclick="event.stopPropagation()">
+          <button class="btn sm icon" title="Move up" onclick="moveSection('${sec.id}',-1)">↑</button>
+          <button class="btn sm icon" title="Move down" onclick="moveSection('${sec.id}',1)">↓</button>
+          <button class="btn sm" onclick="openEditSection('${sec.id}')">✏️ Edit</button>
+          <button class="btn sm primary" onclick="openQuickCapture('${sec.id}')">+ Add Item</button>
+          <button class="btn sm danger" onclick="askDeleteSection('${sec.id}')">🗑</button>
+        </div>
+      </div>
+      ${sec.desc?`<div class="sec-desc">${esc(sec.desc)}</div>`:""}
+      <div class="sec-body">
+        ${items.length?items.map(renderItem).join(""):`<div class="empty-state" style="padding:30px">لا توجد عناصر مطابقة في هذا القسم.</div>`}
+      </div>
+    </div>`;
+  }
+  if(!html) html=`<div class="empty-state">🗂️ لا توجد أقسام بعد — اضغط <b>+ Add Section</b> للبدء.</div>`;
+  wrap.innerHTML=html;
+  document.getElementById("filterHint").innerHTML =
+    `عرض <span>${visibleItems}</span> من ${state.items.length} مورد` +
+    (filters.tag?` — وسم نشط: <span>${esc(filters.tag)}</span>`:"");
+}
+function itemProgressAll(items){
+  let d=0,t=0;
+  items.forEach(i=>{const p=itemProgress(i);d+=p.done;t+=p.total;});
+  return {done:d,total:t,pct:t?Math.round(d/t*100):0};
+}
+
+function prioBadgeClass(l){ return l==="P1 Critical"?"p1":""; }
+
+function renderItem(it){
+  const p=itemProgress(it);
+  const titleHtml = it.urlOrPath && /^https?:/i.test(it.urlOrPath)
+    ? `<a href="${esc(it.urlOrPath)}" target="_blank" rel="noopener">${esc(it.title)}</a>`
+    : esc(it.title);
+  const subs=(it.checklist||[]).map((c,idx)=>`
+    <div class="sub-row">
+      <input type="checkbox" class="check ${c.done?'':''}" ${c.done?'checked':''} onchange="toggleSub('${it.id}','${c.id}')">
+      <span class="sub-title ${c.done?'done':''}" onclick="toggleSub('${it.id}','${c.id}')">
+        ${esc(c.title)}
+        ${c.urlOrPath?` <a href="#" onclick="event.preventDefault();copyText('${esc(c.urlOrPath)}')" dir="ltr">🔗</a>`:""}
+      </span>
+      <span class="sub-type">${esc(c.subType||"Task")}</span>
+      ${c.subType==="Extracted Link"?`<button class="btn sm" onclick="promoteSub('${it.id}','${idx}')" title="Promote to Roadmap Card">⬆ Promote</button>`:""}
+      <button class="btn sm icon" onclick="deleteSub('${it.id}','${c.id}')" title="Delete sub-item">✕</button>
+    </div>`).join("");
+  const isLocal = it.platform==="Local PC";
+  const actionLink = it.urlOrPath
+    ? (isLocal
+        ? `<button class="btn sm" onclick="copyText('${esc(it.urlOrPath)}')">📋 Copy Path</button>`
+        : `<a class="btn sm" href="${esc(it.urlOrPath)}" target="_blank" rel="noopener">🔗 Open ↗</a>`)
+    : "";
+  return `<div class="item-card" data-item="${it.id}">
+    <div class="item-top">
+      <input type="checkbox" class="check ${p.done>0&&p.done<p.total?'indeterminate':''}" ${p.done===p.total&&p.total>0?'checked':''}
+        title="تحديد الكل" onchange="toggleAllSubs('${it.id}',this.checked)">
+      <div class="item-main">
+        <div class="item-title-row">
+          <span class="item-title">${titleHtml}</span>
+        </div>
+        <div class="badges">
+          <span class="badge plat">${esc(it.platform)}</span>
+          <span class="badge type">${esc(it.resourceType)}</span>
+          <span class="badge prio ${prioBadgeClass(it.priorityLevel)}">${it.priorityScore} · ${esc(it.priorityLevel)}</span>
+          <span class="badge st">${esc(it.status)}</span>
+          <span class="badge eff">⏱ ${esc(it.effort)}</span>
+          ${(it.tags||[]).map(t=>`<span class="badge clickable tag-pill" style="cursor:pointer" onclick="toggleTagFilter('${esc(t)}')">#${esc(t)}</span>`).join("")}
+        </div>
+        <div class="item-progress">
+          <div class="mini-bar"><div style="width:${p.pct}%"></div></div>
+          <span style="font-size:11px;color:var(--muted)">${p.done}/${p.total} · ${p.pct}%</span>
+          ${actionLink}
+        </div>
+        ${it.rawPostText?`<details class="adv"><summary>📝 النص الخام للمنشور</summary><div class="raw-post">${esc(it.rawPostText)}</div></details>`:""}
+      </div>
+      <div class="item-actions">
+        <button class="btn sm" onclick="openEditItem('${it.id}')">✏️ Edit</button>
+        ${findDuplicate(it.urlOrPath)&&findDuplicate(it.urlOrPath).id!==it.id?`<span class="badge prio" title="رابط مكرر محتمل">⚠ Duplicate?</span>`:""}
+        <button class="btn sm danger" onclick="askDeleteItem('${it.id}')">🗑</button>
+      </div>
+    </div>
+    ${(it.checklist&&it.checklist.length)?`<div class="sub-list">${subs}
+      <div class="sub-add">
+        <input placeholder="+ أضف عنصر فرعي سريع…" onkeydown="if(event.key==='Enter')quickAddSub('${it.id}',this)">
+      </div>
+    </div>`:""}
+    <div class="item-extra">
+      <textarea class="notes-box" placeholder="ملاحظات / رؤى شخصية… (تُحفظ تلقائياً)" oninput="autoSaveNotes('${it.id}',this.value)">${esc(it.notes)}</textarea>
+      <div class="saved-note" id="noteSaved_${it.id}">✓ تم الحفظ</div>
+    </div>
+  </div>`;
+}
+
+/* ---------- checklist ops ---------- */
+function toggleSub(itemId,subId){
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  const s=it.checklist.find(c=>c.id===subId); if(!s)return;
+  s.done=!s.done; it.updatedAt=now(); refreshPriority(it); saveState(); renderAll();
+}
+function toggleAllSubs(itemId,checked){
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  it.checklist.forEach(c=>c.done=checked); it.updatedAt=now(); saveState(); renderAll();
+}
+function quickAddSub(itemId,inputEl){
+  const t=inputEl.value.trim(); if(!t)return;
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  it.checklist.push({id:uid("sub"),title:t,urlOrPath:"",subType:"Task",done:false});
+  it.updatedAt=now(); saveState(); renderAll();
+}
+function deleteSub(itemId,subId){
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  it.checklist=it.checklist.filter(c=>c.id!==subId); it.updatedAt=now(); saveState(); renderAll();
+}
+function promoteSub(itemId,idx){
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  const sub=it.checklist[idx]; if(!sub)return;
+  // create standalone item
+  const det=detectPlatformAndType(sub.urlOrPath||it.urlOrPath);
+  const ni={id:uid("item"),sectionId:it.sectionId,title:sub.title,urlOrPath:sub.urlOrPath||"",
+    platform:det.platform,resourceType:det.resourceType==="Web"?"Video":det.resourceType,
+    category:it.category,tags:[...it.tags],status:"Inbox",effort:"15m",
+    priorityScore:0,priorityLevel:"P4 Low",manualPriorityBoost:0,
+    notes:"Promoted from: "+it.title,rawPostText:"",checklist:[],createdAt:now(),updatedAt:now()};
+  refreshPriority(ni);
+  state.items.push(ni);
+  it.checklist.splice(idx,1); it.updatedAt=now(); saveState(); renderAll();
+  toast("⬆ تم ترقية الرابط إلى بطاقة مستقلة");
+}
+function autoSaveNotes(itemId,val){
+  const it=state.items.find(i=>i.id===itemId); if(!it)return;
+  it.notes=val; it.updatedAt=now(); saveState();
+  const el=document.getElementById("noteSaved_"+itemId);
+  if(el){el.classList.add("show");clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("show"),1200);}
+}
+
+/* ---------- sections ---------- */
+function toggleSection(id){
+  const s=state.sections.find(x=>x.id===id); if(!s)return;
+  s.collapsed=!s.collapsed; saveState(); renderSections();
+}
+function moveSection(id,dir){
+  const secs=[...state.sections].sort((a,b)=>a.order-b.order);
+  const i=secs.findIndex(s=>s.id===id); if(i<0)return;
+  const j=i+dir; if(j<0||j>=secs.length)return;
+  [secs[i].order,secs[j].order]=[secs[j].order,secs[i].order];
+  saveState(); renderSections();
+}
+function askDeleteSection(id){
+  const s=state.sections.find(x=>x.id===id); if(!s)return;
+  const n=state.items.filter(i=>i.sectionId===id).length;
+  askConfirm(`حذف القسم "${s.title}"؟`,
+    `يحتوي على ${n} عنصر. `, [
+      {label:"نقل العناصر لقسم آخر",val:"move"},
+      {label:"حذف القسم وعناصره",val:"delete",danger:true}
+    ], choice=>{
+      if(choice==="move"){
+        const other=state.sections.find(x=>x.id!==id);
+        if(other) state.items.filter(i=>i.sectionId===id).forEach(i=>i.sectionId=other.id);
+        state.sections=state.sections.filter(x=>x.id!==id); saveState(); renderAll();
+      }else{
+        state.items=state.items.filter(i=>i.sectionId!==id);
+        state.sections=state.sections.filter(x=>x.id!==id); saveState(); renderAll();
+      }
+    });
+}
+function openAddSection(){
+  document.getElementById("asTitle").value=""; document.getElementById("asDesc").value="";
+  openModal("mAddSection");
+}
+function submitSection(){
+  const t=document.getElementById("asTitle").value.trim(); if(!t){toast("أدخل عنوان القسم","err");return;}
+  const max=Math.max(0,...state.sections.map(s=>s.order));
+  state.sections.push({id:uid("sec"),title:t,desc:document.getElementById("asDesc").value.trim(),collapsed:false,order:max+1});
+  saveState(); closeModal("mAddSection"); renderAll(); toast("✅ تم إنشاء القسم");
+}
+function openEditSection(id){
+  const s=state.sections.find(x=>x.id===id); if(!s)return;
+  document.getElementById("esId").value=id;
+  document.getElementById("esTitle").value=s.title;
+  document.getElementById("esDesc").value=s.desc||"";
+  openModal("mEditSection");
+}
+function submitEditSection(){
+  const s=state.sections.find(x=>x.id===document.getElementById("esId").value); if(!s)return;
+  s.title=document.getElementById("esTitle").value.trim()||s.title;
+  s.desc=document.getElementById("esDesc").value.trim();
+  saveState(); closeModal("mEditSection"); renderAll();
+}
+
+/* ---------- items CRUD ---------- */
+function askDeleteItem(id){
+  const it=state.items.find(i=>i.id===id); if(!it)return;
+  askConfirm(`حذف "${it.title}"؟`,"سيتم حذف المورد وجميع عناصره الفرعية نهائياً.",null,()=>{
+    state.items=state.items.filter(i=>i.id!==id); saveState(); renderAll(); toast("🗑 تم الحذف");
+  });
+}
+
+/* ---------- Quick Capture ---------- */
+let qcDup=null;
+function openQuickCapture(secId){
+  qcDup=null;
+  ["qcTitle","qcRaw","qcLines","qcCount","qcFiles","qcNotes","qcTags"].forEach(i=>document.getElementById(i).value="");
+  document.getElementById("qcBoost").value=0;
+  document.getElementById("qcPlaylistWrap").style.display="none";
+  document.getElementById("qcCountWrap").style.display="none";
+  document.getElementById("qcFilesWrap").style.display="none";
+  document.getElementById("dupWarn").classList.add("hidden");
+  document.getElementById("qcRaw").oninput=onQcRaw;
+  document.getElementById("qcTitle").oninput=onQcTitle;
+  // populate selects
+  fillSelect("qcPlatform",PLATFORMS,""); fillSelect("qcType",TYPES,"");
+  fillSelect("qcStatus",STATUSES,"Inbox"); fillSelect("qcEffort",EFFORTS,"30m");
+  document.getElementById("qcPlatform").dataset.touched="";
+  document.getElementById("qcPlatform").onchange=function(){this.dataset.touched="1";};
+  // store section id map: use index approach — rebuild with ids via data attr
+  const sel=document.getElementById("qcSection");
+  sel.innerHTML=`<option value="__auto" ${!secId?"selected":""}>تلقائي — AI / الوسوم</option>`+
+    state.sections.map(s=>`<option value="${s.id}" ${s.id===secId?"selected":""}>${esc(s.title)}</option>`).join("");
+  updateDetectPreview();
+  openModal("mQuickCapture");
+}
+function onQcTitle(){
+  const v=document.getElementById("qcTitle").value.trim();
+  const det=detectPlatformAndType(v);
+  if(!document.getElementById("qcPlatform").dataset.touched){
+    document.getElementById("qcPlatform").value=det.platform;
+    document.getElementById("qcType").value = det.resourceType==="Web Page"?"Video":det.resourceType;
+  }
+  // toggle decomposition boxes
+  const type=document.getElementById("qcType").value;
+  const isPlaylist=type==="Playlist"||type==="Course";
+  const isFolder=type==="Folder";
+  document.getElementById("qcPlaylistWrap").style.display=isPlaylist?"":"none";
+  document.getElementById("qcCountWrap").style.display=isPlaylist?"":"none";
+  document.getElementById("qcFilesWrap").style.display=isFolder?"":"none";
+  // duplicate check
+  const dup=findDuplicate(v);
+  qcDup=dup;
+  const w=document.getElementById("dupWarn");
+  if(dup){
+    w.classList.remove("hidden");
+    w.innerHTML=`⚠️ رابط مكرر محتمل: موجود مسبقاً كـ "<b>${esc(dup.title)}</b>" —
+      <button onclick="dupAction('edit','${dup.id}')">تعديل الموجود</button> ·
+      <button onclick="dupAction('merge','${dup.id}')">دمج الملاحظات/الروابط</button> ·
+      <button onclick="dupAction('save')">حفظ على أي حال</button>`;
+  }else w.classList.add("hidden");
+  updateDetectPreview();
+}
+function onQcRaw(){ updateDetectPreview(); }
+function updateDetectPreview(){
+  const v=document.getElementById("qcTitle").value.trim();
+  const raw=document.getElementById("qcRaw").value;
+  const det=detectPlatformAndType(v||raw);
+  const urls=extractUrls(raw);
+  let txt=`المنصة المكتشفة: <b>${det.platform}</b> · النوع: <b>${det.resourceType}</b>`;
+  if(urls.length) txt+=` · ${urls.length} رابط(ات) مستخرجة من النص`;
+  document.getElementById("detectPreview").innerHTML=txt;
+}
+function dupAction(act,dupId){
+  const w=document.getElementById("dupWarn");
+  if(act==="edit"&&dupId){closeModal("mQuickCapture");openEditItem(dupId);return;}
+  if(act==="merge"&&dupId){
+    const dup=state.items.find(i=>i.id===dupId); if(dup){
+      const urls=extractUrls(document.getElementById("qcRaw").value);
+      urls.forEach(u=>dup.checklist.push({id:uid("sub"),title:"Extracted Link: "+u,urlOrPath:u,subType:"Extracted Link",done:false}));
+      const notes=document.getElementById("qcNotes").value.trim();
+      if(notes) dup.notes=(dup.notes?dup.notes+"\n":"")+notes;
+      dup.updatedAt=now(); saveState(); renderAll();
+      toast("🔀 تم الدمج في العنصر الموجود"); closeModal("mQuickCapture"); return;
+    }
+  }
+  w.classList.add("hidden"); qcDup=null; // save anyway
+}
+async function submitQuickCapture(){
+  const title=document.getElementById("qcTitle").value.trim();
+  if(!title){toast("أدخل رابطاً أو مساراً أو عنواناً","err");return;}
+  if(!state.sections.length){toast("أنشئ قسماً أولاً","err");return;}
+  const raw=document.getElementById("qcRaw").value;
+  const det=detectPlatformAndType(title);
+  const platform=document.getElementById("qcPlatform").value||det.platform;
+  let type=document.getElementById("qcType").value||det.resourceType;
+  if(type==="Web Page") type="Video";
+  const sectionSel=document.getElementById("qcSection").value;
+  const manualSection = (sectionSel && sectionSel!=="__auto") ? sectionSel : null;
+  const sectionId = manualSection || (state.sections[0]?state.sections[0].id:null);
+
+  // ---- Server mode: FastAPI inspects the link & builds the item ----
+  if(serverOnline){
+    try{
+      const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          url:title,
+          manual_text:[document.getElementById("qcRaw").value,document.getElementById("qcNotes").value].filter(Boolean).join("\n\n"),
+          notes:document.getElementById("qcNotes").value,
+          status:document.getElementById("qcStatus").value,
+          effort:document.getElementById("qcEffort").value,
+          priority_boost:parseInt(document.getElementById("qcBoost").value)||0
+        })});
+      if(resp.ok){
+        const data=await resp.json();
+        if(data.duplicate){
+          closeModal("mQuickCapture");
+          askConfirm("رابط مكرر محتمل","هذا الرابط محفوظ مسبقاً: \""+esc(data.duplicate.title)+"\"",[
+            {label:"فتح العنصر الموجود",val:"edit"},{label:"إلغاء",val:"cancel"}],c=>{
+            if(c==="edit")openEditItem(data.duplicate.id);
+          });
+          return;
+        }
+        const item=data.item||{};
+        item.status=document.getElementById("qcStatus").value||item.status;
+        item.effort=document.getElementById("qcEffort").value||item.effort;
+        if(manualSection) item.sectionId=manualSection;
+        else if(!item.sectionId||item.sectionId==="") item.sectionId=ensureSectionByTitle(data.suggested_section);
+        state.items.push(item);
+        saveState(); closeModal("mQuickCapture"); renderAll(); updateAIButtons();
+        toast(data.status==="needs_manual_paste"
+          ?"⚠️ تم الحفظ — الموقع محمي، الصق نص المنشور في المرة القادمة لإثراء العناصر الفرعية"
+          :"✅ تم الحفظ عبر السيرفر");
+        return;
+      }
+    }catch(e){ /* server unreachable mid-session → local engine */ }
+  }
+  const tags=(document.getElementById("qcTags").value||"").split(",").map(t=>t.trim()).filter(Boolean);
+
+  // Build checklist
+  const checklist=[];
+  const isSocial=["LinkedIn","Facebook","Reddit","TikTok"].includes(platform);
+  if(isSocial){
+    checklist.push({id:uid("sub"),title:"Read / Watch the post & capture key insights",urlOrPath:"",subType:"Task",done:false});
+    extractUrls(raw).forEach(u=>checklist.push({id:uid("sub"),title:"Extracted Link: "+u,urlOrPath:u,subType:"Extracted Link",done:false}));
+  }else if(platform==="YouTube"&&type==="Video"){
+    checklist.push({id:uid("sub"),title:"Watch video & take summary notes",urlOrPath:"",subType:"Video",done:false});
+  }else if(platform==="YouTube"&&(type==="Playlist"||type==="Channel")){
+    checklist.push({id:uid("sub"),title:"Watch playlist & take summary notes",urlOrPath:"",subType:"Task",done:false});
+    const lines=document.getElementById("qcLines").value.split("\n").map(l=>l.trim()).filter(Boolean);
+    const count=parseInt(document.getElementById("qcCount").value)||0;
+    if(lines.length) lines.forEach(l=>checklist.push({id:uid("sub"),title:l,urlOrPath:"",subType:"Video",done:false}));
+    else for(let i=0;i<count;i++) checklist.push({id:uid("sub"),title:`Lesson ${i+1}`,urlOrPath:"",subType:"Video",done:false});
+  }else if(["Udemy","Coursera"].includes(platform)){
+    const lines=document.getElementById("qcLines").value.split("\n").map(l=>l.trim()).filter(Boolean);
+    const count=parseInt(document.getElementById("qcCount").value)||0;
+    if(lines.length) lines.forEach(l=>checklist.push({id:uid("sub"),title:l,urlOrPath:"",subType:"Lesson",done:false}));
+    else for(let i=0;i<count;i++) checklist.push({id:uid("sub"),title:`Lesson ${i+1}`,urlOrPath:"",subType:"Lesson",done:false});
+  }else if(platform==="GitHub"&&type==="Repo"){
+    ["Read README & understand architecture","Inspect core folders & dependencies","Test / run example locally","Extract reusable patterns / insights"]
+      .forEach(t=>checklist.push({id:uid("sub"),title:t,urlOrPath:"",subType:"Task",done:false}));
+  }else if(platform==="Local PC"&&type==="Folder"){
+    const files=document.getElementById("qcFiles").value.split("\n").map(l=>l.trim()).filter(Boolean);
+    files.forEach(f=>{
+      const ft=/\.pdf$/i.test(f)?"PDF":/\.md$/i.test(f)?"MD":/\.txt$/i.test(f)?"TXT":/\.(mp4|mkv|avi)$/i.test(f)?"Video":"File";
+      checklist.push({id:uid("sub"),title:f,urlOrPath:"",subType:ft==="File"?"File":ft,done:false});
+    });
+    if(!files.length) checklist.push({id:uid("sub"),title:"Browse folder & review contents",urlOrPath:"",subType:"Task",done:false});
+  }else if(["PDF","MD","TXT","Video"].includes(type)&&platform==="Local PC"){
+    checklist.push({id:uid("sub"),title:type==="Video"?"Watch video & take notes":"Read / review file & take notes",urlOrPath:"",subType:"Task",done:false});
+  }else{
+    checklist.push({id:uid("sub"),title:"Open resource & review contents",urlOrPath:"",subType:"Task",done:false});
+  }
+
+  const item={id:uid("item"),sectionId,title,
+    urlOrPath: /^https?:/i.test(title)?normalizeUrl(title):title,
+    platform,resourceType:type,category:"General",
+    tags,status:document.getElementById("qcStatus").value,
+    effort:document.getElementById("qcEffort").value,
+    priorityScore:0,priorityLevel:"P4 Low",
+    manualPriorityBoost:parseInt(document.getElementById("qcBoost").value)||0,
+    notes:document.getElementById("qcNotes").value,rawPostText:raw,
+    checklist,createdAt:now(),updatedAt:now()};
+  // auto-tags
+  const auto = state.settings.autoTagEnabled!==false
+    ? autoTags([title,raw,document.getElementById("qcNotes").value].join(" ")) : [];
+  item.tags=[...new Set([...tags,...auto])];
+  // AI enrichment: tags + category + priority + checklist segmentation
+  if(state.settings.aiEnabled){
+    try{
+      if(!aiReady()) await ensureAI();
+      if(aiReady()) await aiEnrich(item);
+    }catch(e){ /* fall back to deterministic engine */ }
+  }
+  // Auto section assignment — tag-driven, no manual IDs needed
+  if(manualSection) item.sectionId=manualSection;
+  else if(state.sections.length) autoAssignSection(item);
+  refreshPriority(item);
+  state.items.push(item); saveState(); closeModal("mQuickCapture"); renderAll(); updateAIButtons();
+  toast(aiReady()?"✅ تم الحفظ (AI)":"✅ تم الحفظ");
+}
+
+/* ---------- Edit item ---------- */
+let eiChecklist=[];
+function openEditItem(id){
+  const it=state.items.find(i=>i.id===id); if(!it)return;
+  document.getElementById("eiId").value=id;
+  document.getElementById("eiTitle").value=it.title;
+  document.getElementById("eiUrl").value=it.urlOrPath||"";
+  fillSelect("eiPlatform",PLATFORMS,it.platform);
+  fillSelect("eiType",TYPES,it.resourceType);
+  const sel=document.getElementById("eiSection");
+  sel.innerHTML=state.sections.map(s=>`<option value="${s.id}" ${s.id===it.sectionId?"selected":""}>${esc(s.title)}</option>`).join("");
+  fillSelect("eiStatus",STATUSES,it.status);
+  fillSelect("eiEffort",EFFORTS,it.effort);
+  document.getElementById("eiBoost").value=it.manualPriorityBoost||0;
+  document.getElementById("eiTags").value=(it.tags||[]).join(", ");
+  document.getElementById("eiNotes").value=it.notes||"";
+  eiChecklist=JSON.parse(JSON.stringify(it.checklist||[]));
+  renderEditChecklist();
+  // dup warning
+  const dup=findDuplicate(it.urlOrPath);
+  const w=document.getElementById("eiDupWarn");
+  if(dup&&dup.id!==id){w.classList.remove("hidden");w.innerHTML=`⚠️ رابط مشابه موجود: "${esc(dup.title)}"`;}
+  else w.classList.add("hidden");
+  openModal("mEditItem");
+}
+function renderEditChecklist(){
+  document.getElementById("eiChecklist").innerHTML=eiChecklist.map((c,i)=>`
+    <div class="ce-row">
+      <input type="checkbox" class="check" ${c.done?'checked':''} onchange="eiChecklist[${i}].done=this.checked">
+      <input type="text" value="${esc(c.title)}" oninput="eiChecklist[${i}].title=this.value">
+      <select style="width:120px" onchange="eiChecklist[${i}].subType=this.value">
+        ${["Lesson","Video","Extracted Link","File","Task","PDF","MD","TXT"].map(t=>`<option ${c.subType===t?'selected':''}>${t}</option>`).join("")}
+      </select>
+      <button class="btn sm icon" onclick="eiChecklist.splice(${i},1);renderEditChecklist()">✕</button>
+    </div>`).join("")||`<div style="color:var(--muted);font-size:12px">لا توجد عناصر فرعية.</div>`;
+}
+function addEditSubItem(){
+  const v=document.getElementById("eiSubNew").value.trim(); if(!v)return;
+  eiChecklist.push({id:uid("sub"),title:v,urlOrPath:"",subType:"Task",done:false});
+  document.getElementById("eiSubNew").value=""; renderEditChecklist();
+}
+function submitEditItem(){
+  const it=state.items.find(i=>i.id===document.getElementById("eiId").value); if(!it)return;
+  it.title=document.getElementById("eiTitle").value.trim()||it.title;
+  it.urlOrPath=document.getElementById("eiUrl").value.trim();
+  it.platform=document.getElementById("eiPlatform").value;
+  it.resourceType=document.getElementById("eiType").value;
+  it.sectionId=document.getElementById("eiSection").value;
+  it.status=document.getElementById("eiStatus").value;
+  it.effort=document.getElementById("eiEffort").value;
+  it.manualPriorityBoost=parseInt(document.getElementById("eiBoost").value)||0;
+  it.tags=document.getElementById("eiTags").value.split(",").map(t=>t.trim()).filter(Boolean);
+  it.notes=document.getElementById("eiNotes").value;
+  it.checklist=eiChecklist.filter(c=>c.title.trim());
+  it.updatedAt=now(); refreshPriority(it);
+  saveState(); closeModal("mEditItem"); renderAll(); toast("💾 تم الحفظ");
+}
+function deleteItemFromEdit(){
+  const id=document.getElementById("eiId").value;
+  closeModal("mEditItem"); askDeleteItem(id);
+}
+
+/* ---------- Watchlist ---------- */
+function renderWatchlist(){
+  const grid=document.getElementById("wlGrid");
+  if(!state.watchlist.length){grid.innerHTML=`<div class="empty-state" style="grid-column:1/-1">🔭 لا توجد مواضيع بعد — أضف أول موضوع للبحث المستقبلي.</div>`;return;}
+  grid.innerHTML=state.watchlist.map(w=>`
+    <div class="wl-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div class="wl-topic">${esc(w.topic)}</div>
+        <span class="badge prio">${esc(w.priority)}</span>
+      </div>
+      <div class="wl-field"><b>الحالة:</b> ${esc(w.status)}</div>
+      ${w.hypothesisOrQuestion?`<div class="wl-field"><b>السؤال:</b> ${esc(w.hypothesisOrQuestion)}</div>`:""}
+      ${w.targetSources?`<div class="wl-field"><b>المصادر:</b> ${esc(w.targetSources)}</div>`:""}
+      ${w.notes?`<div class="wl-field"><b>ملاحظات:</b> ${esc(w.notes)}</div>`:""}
+      <div class="wl-tags">${(w.domainTags||[]).map(t=>`<span class="badge">${esc(t)}</span>`).join("")}</div>
+      <div class="wl-foot">
+        <span style="font-size:11px;color:var(--muted)">${new Date(w.createdAt).toLocaleDateString()}</span>
+        <div style="display:flex;gap:6px">
+          <button class="btn sm primary" onclick="promoteWatchlist('${w.id}')">⬆ Promote to Roadmap</button>
+          <button class="btn sm" onclick="openWatchlistModal('${w.id}')">✏️</button>
+          <button class="btn sm danger" onclick="deleteWatchlist('${w.id}')">🗑</button>
+        </div>
+      </div>
+    </div>`).join("");
+}
+function openAddWatchlist(){ openWatchlistModal(null); }
+function openWatchlistModal(id){
+  const w=id?state.watchlist.find(x=>x.id===id):null;
+  document.getElementById("wlId").value=w?w.id:"";
+  document.getElementById("wlTopic").value=w?w.topic:"";
+  document.getElementById("wlPriority").value=w?w.priority:"P2";
+  document.getElementById("wlStatus").value=w?w.status:"Idea";
+  document.getElementById("wlTags").value=w?(w.domainTags||[]).join(", "):"";
+  document.getElementById("wlHyp").value=w?w.hypothesisOrQuestion:"";
+  document.getElementById("wlSources").value=w?w.targetSources:"";
+  document.getElementById("wlNotes").value=w?w.notes:"";
+  openModal("mWatchlist");
+}
+function submitWatchlist(){
+  const topic=document.getElementById("wlTopic").value.trim(); if(!topic){toast("أدخل الموضوع","err");return;}
+  const id=document.getElementById("wlId").value;
+  const data={topic,priority:document.getElementById("wlPriority").value,
+    status:document.getElementById("wlStatus").value,
+    domainTags:document.getElementById("wlTags").value.split(",").map(t=>t.trim()).filter(Boolean),
+    hypothesisOrQuestion:document.getElementById("wlHyp").value,
+    targetSources:document.getElementById("wlSources").value,
+    notes:document.getElementById("wlNotes").value};
+  if(id){Object.assign(state.watchlist.find(w=>w.id===id),data);}
+  else state.watchlist.push({id:uid("wl"),...data,createdAt:now()});
+  saveState(); closeModal("mWatchlist"); renderAll(); toast("✅ تم الحفظ");
+}
+function deleteWatchlist(id){
+  askConfirm("حذف موضوع القائمة؟","",null,()=>{
+    state.watchlist=state.watchlist.filter(w=>w.id!==id); saveState(); renderAll();
+  });
+}
+function promoteWatchlist(id){
+  const w=state.watchlist.find(x=>x.id===id); if(!w)return;
+  if(!state.sections.length){toast("أنشئ قسماً أولاً","err");return;}
+  const det=detectPlatformAndType(w.targetSources||"");
+  const item={id:uid("item"),sectionId:state.sections[0].id,title:w.topic,
+    urlOrPath:w.targetSources||"",platform:det.platform==="Web"?"Web":det.platform,
+    resourceType:"Video",category:"General",tags:[...w.domainTags],status:"To Review",
+    effort:"1h",priorityScore:0,priorityLevel:"P4 Low",manualPriorityBoost:0,
+    notes:(w.hypothesisOrQuestion?"❓ "+w.hypothesisOrQuestion+"\n":"")+(w.notes||""),
+    rawPostText:"",checklist:[{id:uid("sub"),title:"Research topic & collect data",urlOrPath:"",subType:"Task",done:false}],
+    createdAt:now(),updatedAt:now()};
+  refreshPriority(item); state.items.push(item);
+  state.watchlist=state.watchlist.filter(x=>x.id!==id);
+  saveState(); renderAll(); switchTab("roadmap");
+  toast("⬆ تم الترقية إلى الخريطة النشطة");
+}
+
+/* ---------- Modal helpers ---------- */
+function openModal(id){document.getElementById(id).classList.add("open");}
+function closeModal(id){document.getElementById(id).classList.remove("open");}
+document.querySelectorAll(".modal-overlay").forEach(o=>{
+  o.addEventListener("click",e=>{if(e.target===o)o.classList.remove("open");});
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".modal-overlay.open").forEach(o=>o.classList.remove("open"));});
+function askConfirm(title,body,choices,cb){
+  document.getElementById("cfTitle").textContent=title;
+  document.getElementById("cfBody").innerHTML=body;
+  const ok=document.getElementById("cfOk");
+  confirmCb=cb;
+  if(choices&&choices.length){
+    ok.outerHTML=`<select id="cfOk" class="btn" style="width:auto">${choices.map(c=>`<option value="${c.val}" ${c.danger?'style="color:var(--danger)"':""}>${esc(c.label)}</option>`).join("")}</select>`;
+  }else{
+    ok.outerHTML=`<button class="btn danger" id="cfOk">تأكيد الحذف</button>`;
+  }
+  openModal("mConfirm");
+}
+document.getElementById("mConfirm").addEventListener("click",e=>{
+  // handled via onclick below
+});
+// wire confirm OK dynamically
+function wireConfirm(){
+  const ok=document.getElementById("cfOk");
+  if(!ok)return;
+  ok.onclick=()=>{
+    const val=ok.tagName==="SELECT"?ok.value:true;
+    closeModal("mConfirm");
+    if(confirmCb)confirmCb(val);
+  };
+}
+// patch askConfirm to wire after DOM update
+const _askConfirm=askConfirm;
+askConfirm=function(t,b,c,cb){_askConfirm(t,b,c,cb);setTimeout(wireConfirm,0);};
+
+/* ---------- Clipboard / toast ---------- */
+function copyText(t){
+  navigator.clipboard.writeText(t).then(()=>toast("📋 تم النسخ")).catch(()=>toast("فشل النسخ","err"));
+}
+function toast(msg,type){
+  const el=document.createElement("div");
+  el.className="toast"+(type==="err"?" err":"");
+  el.textContent=msg;
+  document.getElementById("toastWrap").appendChild(el);
+  setTimeout(()=>{el.style.opacity="0";el.style.transition="opacity .4s";setTimeout(()=>el.remove(),400);},2600);
+}
+
+/* =====================================================================
+   AI Engine — WebLLM (in-browser LLM, 100% free, private, local)
+   Does: auto-tagging, categorization, auto section assignment,
+   priority scoring, and checklist segmentation.
+   Falls back silently to the deterministic keyword engine when OFF.
+   ===================================================================== */
+const AI_MODELS = {
+  "Qwen2.5-3B-Instruct-q4f16_1-MLC":  "Qwen 3B — أذكى (موصى به، ~2GB)",
+  "Llama-3.2-3B-Instruct-q4f16_1-MLC":"Llama 3.2 3B — ~2GB",
+  "Qwen2.5-1.5B-Instruct-q4f16_1-MLC":"Qwen 1.5B — أسرع وأخف (~1GB)"
+};
+const AI_MODEL_DEFAULT = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
+let aiEngine = null, aiState = "off", aiPct = 0, aiEnginePromise = null;
+
+function currentAIModel(){ return (state.settings.aiModel && AI_MODELS[state.settings.aiModel]) ? state.settings.aiModel : AI_MODEL_DEFAULT; }
+
+function setAIModel(m){
+  if(!AI_MODELS[m]) return;
+  state.settings.aiModel=m; saveState();
+  // Model weights differ → must drop the cached engine; reloads on next use.
+  aiEngine=null; aiEnginePromise=null; aiState="off";
+  state.settings.aiEnabled=false; saveState();
+  renderHeader(); updateAIButtons();
+  toast("🧠 تم تغيير الموديل — اضغط AI Engine لإعادة التحميل");
+}
+
+function aiReady(){ return aiState === "ready"; }
+function aiLabel(){
+  if(aiState==="ready") return "READY";
+  if(aiState==="loading") return "LOADING "+aiPct+"%";
+  if(aiState==="error") return "ERROR — retry";
+  return "OFF";
+}
+function updateAIButtons(){
+  const b=document.getElementById("btnAI");
+  if(b) b.textContent = aiReady()?"🧠 AI: ON":"🧠 "+aiLabel();
+  const r=document.getElementById("btnReorg");
+  if(r) r.disabled=!aiReady();
+  const sel=document.getElementById("aiModelSel");
+  if(sel && !sel.options.length){
+    for(const id in AI_MODELS){
+      const o=document.createElement("option"); o.value=id; o.textContent=AI_MODELS[id]; sel.appendChild(o);
+    }
+    sel.value=currentAIModel();
+  }
+}
+
+async function toggleAI(){
+  if(aiReady() || aiState==="loading"){
+    // disable for future captures (engine stays cached in memory)
+    state.settings.aiEnabled=false; saveState();
+    aiState="off";
+    renderHeader(); updateAIButtons(); toast("🧠 AI disabled — القواعد الحتمية تعمل بدلاً منه");
+    return;
+  }
+  state.settings.aiEnabled=true; saveState();
+  try{
+    await ensureAI();
+  }catch(e){
+    aiState="error"; state.settings.aiEnabled=false; saveState();
+    toast("⚠️ فشل تحميل موديل AI: "+(e.message||e)+" — تأكد من اتصال الإنترنت أول مرة", "err");
+  }
+  renderHeader(); updateAIButtons();
+}
+
+async function ensureAI(){
+  if(aiEngine) { aiState="ready"; return aiEngine; }
+  if(aiEnginePromise) return aiEnginePromise;
+  aiState="loading"; aiPct=0; renderHeader(); updateAIButtons();
+  aiEnginePromise = (async()=>{
+    // Dynamic import keeps this a classic script so all onclick handlers still work.
+    const mod = await import("https://esm.run/@mlc-ai/web-llm");
+    const model = currentAIModel();
+    aiEngine = await mod.CreateMLCEngine(model,{
+      initProgressCallback:(cb)=>{ aiPct=Math.round((cb.progress||0)*100); renderHeader(); updateAIButtons(); }
+    });
+    aiState="ready"; renderHeader(); updateAIButtons();
+    toast("🧠 AI Engine ready — " + model);
+    return aiEngine;
+  })();
+  try{ return await aiEnginePromise; }
+  finally{ aiEnginePromise=null; }
+}
+
+const VALID_SUBTYPES=["Lesson","Video","Extracted Link","File","Task","PDF","MD","TXT"];
+const AI_TAG_VOCAB=["AI","Data Science","Data Engineering","Analytics","Supply Chain","Finance","Management","Operations","Python","SQL","DevOps","BI","Machine Learning","LLM","Cloud"];
+
+/* Ask the LLM for structured JSON enrichment of one resource. */
+async function aiAnalyze(r){
+  if(!aiReady()) return null;
+  const prompt =
+`You are a classification engine for a personal learning roadmap app.\n`+
+`The input may be in Arabic, English, or a mix of both — understand all of it fully.\n`+
+`Return ONLY a JSON object (no markdown, no explanation, no commentary) with this schema:\n`+
+`{"tags":["..."],"category":"Core Tech|Business Domain|Tools & DevOps|General","priorityScore":0-100,"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n`+
+`Rules:\n`+
+`- tags: 3-6 short tags (English or Arabic are both fine). Prefer this vocabulary when relevant: ${AI_TAG_VOCAB.join(", ")}. Add other concise tags if clearly relevant.\n`+
+`- category: pick the single best fit.\n`+
+`- priorityScore: 0-100 learning value for a data/AI/BI professional (supply chain, finance, management context counts high).\n`+
+`- checklist: 3-6 concrete, actionable sub-steps that decompose this resource for study. Write sub-step titles in the SAME language as the resource title. If the raw text contains URLs, include them as items with subType "Extracted Link" and put the URL inside the title.\n`+
+`Resource:\n`+
+`title: ${r.title}\nurl/path: ${r.url||""}\nplatform: ${r.platform||""}\ntype: ${r.type||""}\nraw text: ${(r.raw||"").slice(0,3000)}\nnotes: ${(r.notes||"").slice(0,1000)}`;
+  try{
+    const out = await aiEngine.chat.completions.create({
+      messages:[{role:"user",content:prompt}],
+      temperature:0.1, max_tokens:800
+    });
+    const ch = out.choices && out.choices[0] && out.choices[0].message;
+    let txt = (ch && ch.content) || "";
+    // Strip markdown code fences the model sometimes adds despite instructions.
+    txt = txt.replace(/```(?:json)?/gi,"");
+    const m = txt.match(/\{[\s\S]*\}/);
+    if(!m){ console.warn("[ChecklistVault AI] no JSON in response:", txt.slice(0,300)); return null; }
+    let j;
+    try{ j = JSON.parse(m[0]); }
+    catch(e){
+      // Last-resort: trim to last closing brace and retry.
+      const t = m[0].slice(0, m[0].lastIndexOf("}")+1);
+      try{ j = JSON.parse(t); }catch(e2){ console.warn("[ChecklistVault AI] JSON parse failed:", m[0].slice(0,300)); return null; }
+    }
+    return {
+      tags: Array.isArray(j.tags)? j.tags.map(t=>String(t).trim()).filter(Boolean).slice(0,8) : [],
+      category: CATEGORIES.includes(j.category)? j.category : "General",
+      priorityScore: (typeof j.priorityScore==="number"&&!isNaN(j.priorityScore))? Math.max(0,Math.min(100,Math.round(j.priorityScore))) : null,
+      checklist: Array.isArray(j.checklist)? j.checklist.map(c=>({
+        title:String(c.title||"").trim().slice(0,160),
+        subType: VALID_SUBTYPES.includes(c.subType)? c.subType : "Task"
+      })).filter(c=>c.title).slice(0,12) : []
+    };
+  }catch(e){ return null; }
+}
+
+/* Enrich an item in-place using the AI result. */
+async function aiEnrich(item){
+  const res = await aiAnalyze({
+    title:item.title, url:item.urlOrPath, platform:item.platform,
+    type:item.resourceType, raw:item.rawPostText, notes:item.notes
+  });
+  if(!res) return false;
+  if(res.tags.length){
+    item.tags=[...new Set([...(item.tags||[]),...res.tags])].slice(0,10);
+  }
+  if(res.category) item.category=res.category;
+  if(res.priorityScore!=null){ item.aiPriority=res.priorityScore; item.aiScored=true; }
+  // AI segmentation: rebuild checklist for decomposable types, preserving
+  // regex-extracted links and deterministic Folder/Repo structures.
+  if(!["Folder","Repo"].includes(item.resourceType) && res.checklist.length){
+    const links=(item.checklist||[]).filter(c=>c.subType==="Extracted Link");
+    const subs=res.checklist.map(c=>{
+      let url="";
+      const um=c.title.match(/https?:\/\/\S+/);
+      if(um){url=um[0];}
+      return {id:uid("sub"),title:c.title,urlOrPath:url,
+        subType:url?"Extracted Link":c.subType,done:false};
+    });
+    const seen=new Set(), final=[];
+    [...links,...subs].forEach(s=>{const k=(s.urlOrPath||s.title).toLowerCase();if(!seen.has(k)){seen.add(k);final.push(s);}});
+    if(final.length) item.checklist=final;
+  }
+  return true;
+}
+
+/* ---------- Auto section assignment (tag-driven, no manual IDs) ---------- */
+function titleCase(s){ return s.replace(/\w\S*/g,w=>w[0].toUpperCase()+w.slice(1).toLowerCase()); }
+function sectionScore(sec,item){
+  const text=(" "+((sec.title||"")+" "+(sec.desc||"")).toLowerCase()+" ");
+  let s=0;
+  (item.tags||[]).forEach(t=>{ const k=" "+t.toLowerCase()+" "; if(text.includes(k)) s+=2; });
+  const cat=(item.category||"").toLowerCase();
+  if(cat!=="general" && text.includes(cat)) s+=1;
+  return s;
+}
+function autoAssignSection(item){
+  let best=null,bs=0;
+  state.sections.forEach(sec=>{const sc=sectionScore(sec,item); if(sc>bs){bs=sc;best=sec;}});
+  if(best&&bs>0){ item.sectionId=best.id; return; }
+  // No matching section → create one named after the dominant tag/category.
+  const basis=(item.tags&&item.tags[0])||titleCase(item.category||"General");
+  const name=titleCase(basis)+" — Learning";
+  let sec=state.sections.find(s=>s.title.toLowerCase()===name.toLowerCase());
+  if(!sec){
+    sec={id:uid("sec"),title:name,desc:"",collapsed:false,
+      order:Math.max(0,...state.sections.map(s=>s.order))+1};
+    state.sections.push(sec);
+  }
+  item.sectionId=sec.id;
+}
+
+/* Re-run AI enrichment + re-section + re-sort across ALL items. */
+async function aiReorganize(){
+  if(state.settings.aiEnabled && !aiReady()){
+    try{ await ensureAI(); }catch(e){ toast("فشل تحميل AI: "+(e.message||e),"err"); return; }
+  }
+  if(!aiReady()){ toast("فعّل AI Engine أولاً من شريط الأدوات","err"); return; }
+  const total=state.items.length; let n=0, changed=0;
+  for(const it of state.items){
+    n++;
+    toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+    try{
+      if(await aiEnrich(it)) changed++;
+      autoAssignSection(it);
+      it.updatedAt=now();
+      saveState(); renderAll();
+    }catch(e){ /* keep deterministic state for this item */ }
+  }
+  refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
+  toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+}
+
+/* ---------- Export / Import ---------- */
+function download(filename,content,type){
+  const blob=new Blob([content],{type:type||"application/octet-stream"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+function exportJSON(){ download("checklist_vault_backup.json",JSON.stringify(state,null,2),"application/json"); toast("⬇ تم تصدير JSON"); }
+function importJSON(ev){
+  const f=ev.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const data=JSON.parse(r.result);
+      if(!data.sections||!data.items)throw new Error("bad");
+      askConfirm("استبدال البيانات الحالية؟","سيتم استبدال كل البيانات الحالية بمحتوى الملف.",[
+        {label:"استبدال كامل",val:"replace"},{label:"إلغاء",val:"cancel"}],choice=>{
+        if(choice==="replace"){
+          state=data;state.version=VERSION;
+          state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},state.settings||{});
+          saveState();renderAll();toast("⬆ تم الاستيراد");
+        }
+      });
+    }catch(e){toast("ملف JSON غير صالح","err");}
+  };
+  r.readAsText(f); ev.target.value="";
+}
+function exportMarkdown(){
+  let md="# ChecklistVault Export\n\n";
+  [...state.sections].sort((a,b)=>a.order-b.order).forEach(sec=>{
+    md+=`\n## ${sec.title}\n${sec.desc?sec.desc+"\n":""}\n`;
+    state.items.filter(i=>i.sectionId===sec.id).forEach(it=>{
+      const p=itemProgress(it);
+      md+=`### [${p.pct}%] ${it.title}\n`;
+      md+=`- Platform: ${it.platform} | Type: ${it.resourceType} | Status: ${it.status} | Priority: ${it.priorityScore} (${it.priorityLevel}) | Effort: ${it.effort}\n`;
+      if(it.urlOrPath)md+=`- Link: ${it.urlOrPath}\n`;
+      if(it.tags&&it.tags.length)md+=`- Tags: ${it.tags.map(t=>"#"+t).join(" ")}\n`;
+      if(it.notes)md+=`- Notes: ${it.notes.replace(/\n/g," ")}\n`;
+      (it.checklist||[]).forEach(c=>{md+=`- [${c.done?"x":" "}] ${c.title}${c.urlOrPath?" — "+c.urlOrPath:""}\n`;});
+      md+="\n";
+    });
+  });
+  md+="\n## 🔭 Future Research Watchlist\n\n";
+  state.watchlist.forEach(w=>{
+    md+=`### ${w.topic} [${w.priority}/${w.status}]\n`;
+    if(w.hypothesisOrQuestion)md+=`- Question: ${w.hypothesisOrQuestion}\n`;
+    if(w.targetSources)md+=`- Sources: ${w.targetSources}\n`;
+    if(w.domainTags&&w.domainTags.length)md+=`- Tags: ${w.domainTags.join(", ")}\n\n`;
+  });
+  download("checklist_vault_export.md",md,"text/markdown"); toast("⬇ تم تصدير Markdown");
+}
+function exportHTMLSnapshot(){
+  const g=globalProgress();
+  let body="";
+  [...state.sections].sort((a,b)=>a.order-b.order).forEach(sec=>{
+    body+=`<h2>${esc(sec.title)}</h2>`;
+    state.items.filter(i=>i.sectionId===sec.id).forEach(it=>{
+      const p=itemProgress(it);
+      body+=`<div class="item"><h3>[${p.pct}%] ${esc(it.title)}</h3><div class="meta">${esc(it.platform)} · ${esc(it.resourceType)} · ${esc(it.status)} · ${it.priorityScore} (${esc(it.priorityLevel)}) · ⏱ ${esc(it.effort)}</div>`;
+      if(it.urlOrPath)body+=`<div><a href="${esc(it.urlOrPath)}">${esc(it.urlOrPath)}</a></div>`;
+      if(it.notes)body+=`<p class="notes">${esc(it.notes)}</p>`;
+      body+="<ul>"+(it.checklist||[]).map(c=>`<li class="${c.done?'done':''}">${c.done?'☑':'☐'} ${esc(c.title)}</li>`).join("")+"</ul></div>";
+    });
+  });
+  body+="<h2>🔭 Future Research Watchlist</h2><ul>"+state.watchlist.map(w=>`<li><b>${esc(w.topic)}</b> [${esc(w.priority)}] — ${esc(w.hypothesisOrQuestion||"")}</li>`).join("")+"</ul>";
+  const html=`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>ChecklistVault Snapshot</title>
+<style>body{background:#0d1117;color:#e6edf3;font-family:-apple-system,"Segoe UI",Tahoma,sans-serif;max-width:900px;margin:40px auto;padding:0 20px}
+h1{color:#58a6ff}h2{border-bottom:1px solid #30363d;padding-bottom:8px;margin-top:40px}
+.item{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px;margin:12px 0}
+.meta{color:#8b949e;font-size:12px;margin:6px 0}.notes{color:#8b949e;font-size:13px}
+ul{margin:8px 0 0 20px}li.done{color:#8b949e;text-decoration:line-through}
+a{color:#58a6ff}.pct{color:#3fb950;font-weight:700}</style></head><body>
+<h1>🗂️ ChecklistVault Snapshot</h1>
+<p>Exported ${new Date().toLocaleString()} — Progress: <span class="pct">${g.done}/${g.total} (${g.pct}%)</span></p>
+${body}</body></html>`;
+  download("checklist_vault_snapshot.html",html,"text/html"); toast("⬇ تم تصدير لقطة HTML");
+}
+
+/* =====================================================================
+   Syncthing folder sync — File System Access API (Chrome/Edge)
+   Pick the Syncthing folder ONCE per device; afterwards every saveState()
+   auto-writes checklist_vault_data.json there and Syncthing replicates it.
+   localStorage stays as instant cache/fallback.
+   ===================================================================== */
+const FS_FILE = "checklist_vault_data.json";
+const fsSupported = typeof window.showDirectoryPicker === "function";
+let fsDir = null, fsSaveTimer = null;
+
+function idbOpen(){
+  return new Promise((res,rej)=>{
+    const r=indexedDB.open("checklistvault_fs",1);
+    r.onupgradeneeded=()=>r.result.createObjectStore("handles");
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
+}
+async function idbGet(k){
+  const db=await idbOpen();
+  return new Promise((res,rej)=>{const q=db.transaction("handles","readonly").objectStore("handles").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});
+}
+async function idbSet(k,v){
+  const db=await idbOpen();
+  return new Promise((res,rej)=>{const tx=db.transaction("handles","readwrite");tx.objectStore("handles").put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);});
+}
+
+async function pickSyncFolder(){
+  if(!fsSupported){ toast("المتصفح ده مش بيدعم ربط الفولدرات — استخدم Chrome أو Edge","err"); return; }
+  try{
+    fsDir = await showDirectoryPicker({mode:"readwrite"});
+    await idbSet("dir", fsDir);
+    await saveToFolder(true);
+    updateFSStatus();
+    toast("📂 تم ربط الفولدر — Syncthing هينقل البيانات بين أجهزتك تلقائياً");
+  }catch(e){
+    if(e.name!=="AbortError") toast("فشل ربط الفولدر: "+(e.message||e),"err");
+  }
+}
+async function saveToFolder(force){
+  if(!fsDir) return;
+  try{
+    const fh = await fsDir.getFileHandle(FS_FILE,{create:true});
+    const w  = await fh.createWritable();
+    await w.write(JSON.stringify(state,null,2));
+    await w.close();
+  }catch(e){
+    // Permission may have expired — ask once and retry.
+    try{ const p=await fsDir.requestPermission({mode:"readwrite"}); if(p==="granted") saveToFolder(force); }catch(_){}
+  }
+}
+function scheduleFolderSave(){
+  clearTimeout(fsSaveTimer);
+  fsSaveTimer=setTimeout(()=>saveToFolder(),400);
+}
+async function pullFromFolder(){
+  if(!fsDir) return false;
+  try{
+    const fh = await fsDir.getFileHandle(FS_FILE);
+    const f  = await fh.getFile();
+    const data = JSON.parse(await f.text());
+    if(!data || !data.sections || !data.items) return false;
+    const gT=state.settings?state.settings.gistToken:"";
+    const gI=state.settings?state.settings.gistId:"";
+    state = data; state.version = VERSION;
+    state.settings = Object.assign(
+      {gistToken:gT||"",gistId:gI||"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},
+      state.settings||{});
+    saveState(); renderAll();
+    return true;
+  }catch(e){ return false; }
+}
+async function initFolderSync(){
+  if(!fsSupported) { updateFSStatus(); return; }
+  try{ fsDir = await idbGet("dir"); }catch(e){ fsDir=null; }
+  if(!fsDir){ updateFSStatus(); return; }
+  const pulled = await pullFromFolder();
+  if(!pulled) await saveToFolder(true); // folder empty → seed it with current state
+  updateFSStatus();
+}
+function updateFSStatus(){
+  const el=document.getElementById("fsStatus");
+  if(!el) return;
+  if(!fsSupported) el.textContent="غير مدعوم في هذا المتصفح (استخدم Chrome/Edge)";
+  else if(fsDir) el.textContent="✅ متصل — المزامنة تلقائية";
+  else el.textContent="⚪ غير مربوط — اضغط اختيار مجلد";
+}
+
+/* ---------- GitHub Gist sync ---------- */
+function openSyncModal(){
+  document.getElementById("gistToken").value=state.settings.gistToken||"";
+  document.getElementById("gistId").value=state.settings.gistId||"";
+  document.getElementById("lastSync").textContent=state.settings.lastSyncedAt?new Date(state.settings.lastSyncedAt).toLocaleString():"—";
+  updateFSStatus();
+  openModal("mSync");
+}
+async function gistPush(){
+  const token=document.getElementById("gistToken").value.trim();
+  const gistId=document.getElementById("gistId").value.trim();
+  if(!token){toast("أدخل GitHub Token","err");return;}
+  state.settings.gistToken=token; state.settings.gistId=gistId;
+  const payload={files:{"checklist_vault_data.json":{content:JSON.stringify(state)}}};
+  try{
+    let res;
+    if(gistId){
+      res=await fetch(`https://api.github.com/gists/${gistId}`,{method:"PATCH",headers:{Authorization:`token ${token}`,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    }else{
+      res=await fetch("https://api.github.com/gists",{method:"POST",headers:{Authorization:`token ${token}`,"Content-Type":"application/json"},body:JSON.stringify({...payload,public:false,description:"ChecklistVault backup"})});
+    }
+    if(!res.ok)throw new Error(await res.text());
+    const data=await res.json();
+    state.settings.gistId=data.id; state.settings.lastSyncedAt=now();
+    saveState();
+    document.getElementById("gistId").value=data.id;
+    document.getElementById("lastSync").textContent=new Date(state.settings.lastSyncedAt).toLocaleString();
+    toast("☁️ تم الرفع إلى Gist");
+  }catch(e){toast("فشل الرفع: "+(e.message||e),"err");}
+}
+async function gistPull(){
+  const token=document.getElementById("gistToken").value.trim();
+  const gistId=document.getElementById("gistId").value.trim()||state.settings.gistId;
+  if(!token||!gistId){toast("أدخل Token و Gist ID","err");return;}
+  try{
+    const res=await fetch(`https://api.github.com/gists/${gistId}`,{headers:{Authorization:`token ${token}`}});
+    if(!res.ok)throw new Error(await res.text());
+    const data=await res.json();
+    const f=data.files["checklist_vault_data.json"]||(Object.values(data.files)[0]);
+    if(!f||!f.content)throw new Error("no data file");
+    const parsed=JSON.parse(f.content);
+    if(!parsed.sections||!parsed.items)throw new Error("bad schema");
+    state=parsed; state.version=VERSION;
+    state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},state.settings||{});
+    state.settings.gistToken=token; state.settings.gistId=gistId; state.settings.lastSyncedAt=now();
+    saveState(); renderAll(); closeModal("mSync");
+    toast("⬇ تم السحب من Gist");
+  }catch(e){toast("فشل السحب: "+(e.message||e),"err");}
+}
+
+/* ---------- Reset ---------- */
+function resetSeed(){
+  askConfirm("إعادة التعيين إلى البيانات التجريبية؟","سيتم مسح كل بياناتك الحالية واستبدالها ببيانات البداية.",null,()=>{
+    state=seedState(); saveState(); renderAll(); toast("↺ تم إعادة التعيين");
+  });
+}
+
+/* ---------- Init / Boot ---------- */
+(async function boot(){
+  // 1) Try the FastAPI backend first — it owns the SQLite state.
+  serverOnline = await checkServer();
+  if(serverOnline){
+    try{
+      const r=await fetch(API_BASE+"/api/state");
+      const s=await r.json();
+      if(s && Array.isArray(s.sections) && Array.isArray(s.items) && Array.isArray(s.watchlist)){
+        const empty=!s.sections.length && !s.items.length && !(s.watchlist||[]).length;
+        if(empty){
+          state=seedState(); saveState();           // first run → seed & push to server
+        }else{
+          s.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},s.settings||{});
+          state=s; saveState();                    // normalize + cache locally
+        }
+        renderAll();
+      }
+    }catch(e){ serverOnline=false; }
+  }
+  // 2) Offline fallback: localStorage (+ Syncthing folder below).
+  if(!serverOnline){
+    loadState();
+    refreshAllPriorities(); saveState();
+    renderAll();
+  }
+  updateAIButtons();
+  initFolderSync(); // async: pulls folder file if present, else seeds it
+  // If AI was enabled before, load the model in the BACKGROUND automatically —
+  // non-blocking, no user action needed after first enable.
+  if(state.settings.aiEnabled){
+    setTimeout(()=>{ ensureAI().catch(()=>{ aiState="error"; renderHeader(); updateAIButtons(); }); },2500);
+  }
+})();
+</script>
+</body>
+</html>
