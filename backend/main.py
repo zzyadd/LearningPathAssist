@@ -28,7 +28,13 @@ app.add_middleware(
     # Localhost-only CORS: the PAT in localStorage/settings is only exposed to
     # pages served from this machine. Non-browser clients send no Origin
     # header and are unaffected.
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?",
+    # Localhost + private-LAN CORS: the UI may be opened from a phone on the
+    # same WiFi (http://192.168.x.x:8000). Non-browser clients send no Origin
+    # header and are unaffected. start-lan.bat opts into 0.0.0.0 binding.
+    allow_origin_regex=(
+        r"https?://(localhost|127\.0\.0\.1|\[::1\]"
+        r"|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+        r"|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?"),
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -37,6 +37,20 @@ Keep the black window open while using the app.
 **macOS:** double-click **`start.command`** (right-click → Open the first
 time). **Linux/WSL:** run `./start.sh` once.
 
+**Using your phone on the same WiFi (recommended):**
+double-click **`start-lan.bat`** instead — it binds the server to your LAN
+and prints your PC's IP. On the phone's browser open
+`http://<PC-IP>:8000` (shown in the console window). The phone gets the
+**full app** — every heavy job (OCR/Whisper/LLM/extraction) runs on the
+laptop automatically; nothing is processed on the phone itself.
+Only use LAN mode on networks you trust (home WiFi).
+
+**Phone outside the house:** the backend isn't reachable, so the phone app
+works in standalone mode — open `frontend/index.html` from the Syncthing
+folder or import/export JSON via the Sync modal (Gist push/pull works in
+mobile browsers). Items saved with `⏳ Pending` are processed automatically
+when the laptop comes online.
+
 **Offline / no backend:** double-click `index.html` (or
 `frontend/index.html`) — the UI works fully standalone with localStorage +
 Syncthing folder sync. Items captured while the backend is offline are
