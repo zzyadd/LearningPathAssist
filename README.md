@@ -1,79 +1,121 @@
-# ChecklistVault — Local Link Ingestion & Checklist Engine
+# AutoChecklist Engine
 
-Local-first learning hub: a dark-mode single-file UI (`index.html`) backed by a
-small FastAPI + SQLite ingestion engine (`server.py`). Everything runs on your
-machine — no accounts, no external database.
+Local-first, self-hosted link ingestion & checklist engine.
+**FastAPI + SQLite + background worker queue + dark-mode RTL web UI.**
 
-## Setup (one time)
+Point it at ANY link, social post, course, GitHub repo, local file, or local
+folder — it auto-detects the source, routes it to the right extractor,
+generates tags / category / priority score / confidence, builds a hierarchical
+checklist, and re-sorts the roadmap automatically.
 
-```bash
-cd LearningPathAssist
-python -m venv .venv          # optional but recommended
-# Windows:  .venv\Scripts\activate
-# Linux/mac: source .venv/bin/activate
-pip install -r requirements.txt
+## Project layout
+
+```
+├── backend/
+│   ├── main.py        # FastAPI app — all endpoints, CORS, static UI mount
+│   ├── router.py      # ingest pipeline: InspectResult + payload → item
+│   ├── extractors.py  # per-source extractors (PDF/OCR, video/Whisper, …)
+│   ├── workers.py     # SQLite-backed background job queue
+│   ├── llm.py         # Ollama LLM provider + deterministic fallback
+│   ├── models.py      # taxonomy, detection, scoring, pydantic models
+│   └── db.py          # SQLite state + jobs tables
+├── frontend/
+│   └── index.html     # single-file dark RTL UI (no build step)
+├── tests/
+│   └── test_server.py # 19 pytest cases (network mocked)
+├── requirements.txt
+├── requirements-optional.txt   # OCR / Whisper heavy deps
+└── README.md
 ```
 
-> `yt-dlp` is optional. If installed, YouTube playlists/channels are fully
-> decomposed into real video checklists. Without it, YouTube falls back to
-> oEmbed (title + author only).
+## Setup
+
+```bash
+cd AutoChecklist-Engine
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# WSL/Linux/mac: source .venv/bin/activate
+pip install -r requirements.txt
+# optional heavy extractors (see requirements-optional.txt):
+pip install -r requirements-optional.txt
+```
 
 ## Run
 
 ```bash
-uvicorn server:app --host 127.0.0.1 --port 8000
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Then either:
+- Open **http://localhost:8000** — UI is served by the same app, or
+- Double-click `frontend/index.html` — it auto-detects the API and falls back
+  to localStorage + Syncthing folder sync when the server is offline.
 
-- Open **http://localhost:8000** — the UI is served by the same server, or
-- Double-click `index.html` — it auto-detects the API at
-  `http://localhost:8000` and uses it when online (falls back to pure
-  localStorage + Syncthing folder sync when offline).
-
-Optional env vars:
+### Optional env vars
 
 ```bash
-export GITHUB_TOKEN=ghp_xxx   # raises GitHub API rate limit 60/hr → 5000/hr
+export GITHUB_TOKEN=ghp_xxx        # GitHub API: 60/hr → 5000/hr
+export OLLAMA_URL=http://localhost:11434
+export OLLAMA_MODEL=llama3.1:8b    # local LLM for smart tagging (optional)
 export CHECKLISTVAULT_DB=/path/to/checklist_vault.db
+export PDF_MAX_PAGES=15            # OCR/text sampling cap
+export VIDEO_MAX_SECONDS=600       # Whisper clip limit
+export MAX_UPLOAD_MB=500           # upload cap for /api/ingest-file
 ```
+
+## Auto-router coverage
+
+| Input                          | Route                                    | Output confidence |
+|--------------------------------|------------------------------------------|-------------------|
+| `https://github.com/o/r`       | GitHub API: metadata + README + tree     | high (real text)  |
+| YouTube video/playlist/channel | yt-dlp metadata + entries + captions; oEmbed fallback | high/partial |
+| Web article                    | HTML → title, meta, headings, paragraphs, outbound links | high |
+| LinkedIn/FB/Reddit/TikTok/Udemy/Coursera | public fetch attempt → else `needs_context` + links from pasted text | low |
+| Local PDF (path or upload)     | PyMuPDF text → OCR fallback (pytesseract) → sampled pages | high if text |
+| Local video                    | sibling .srt/.vtt → Whisper/faster-whisper → clip limit | high if transcript |
+| Local folder (path)            | recursive scan → nested checklist items  | per content       |
+| Raw text / title only          | no fetch — checklist from pasted lines   | low                |
 
 ## API
 
-| Method | Path               | Purpose                                  |
-|--------|--------------------|------------------------------------------|
-| GET    | `/api/health`      | liveness                                 |
-| GET    | `/api/state`       | full app state (sections/items/watchlist)|
-| POST   | `/api/state`       | replace state (UI sync / import)         |
-| POST   | `/api/ingest`      | inspect a link & create a checklist item |
-| GET    | `/api/export/markdown` | markdown export                       |
-| POST   | `/api/gist/push`   | push state to a private GitHub Gist      |
-| POST   | `/api/gist/pull`   | pull state from a GitHub Gist            |
+| Method | Path                  | Purpose                                   |
+|--------|-----------------------|-------------------------------------------|
+| GET    | `/api/health`         | liveness + LLM reachability               |
+| GET    | `/api/state`          | full state (sections/items/watchlist)     |
+| POST   | `/api/state`          | replace state                             |
+| POST   | `/api/ingest`         | `{url, section_hint?, manual_text?, notes?, status?, effort?, priority_boost?}` → `{job_id}` |
+| POST   | `/api/ingest-file`    | multipart file upload → `{job_id}`        |
+| POST   | `/api/ingest-folder`  | `{path, ...}` server-local folder scan    |
+| GET    | `/api/jobs/{id}`      | poll: `queued → running → done/error`     |
+| POST   | `/api/resort`         | re-score + re-section + priority-sort all |
+| PATCH  | `/api/items/{id}`     | partial item update                       |
+| DELETE | `/api/items/{id}`     | delete item                               |
+| GET    | `/api/export/markdown`| markdown export                           |
+| POST   | `/api/gist/push`      | private GitHub Gist backup                |
+| POST   | `/api/gist/pull`      | restore from Gist                         |
 
-### `POST /api/ingest`
+Ingest is **asynchronous**: POST returns `job_id` immediately; poll
+`GET /api/jobs/{id}` until `status == "done"` — the `result` contains the full
+ingest payload (`item`, `suggested_section`, `duplicate`, `inspector`).
 
-```json
-{ "url": "https://github.com/owner/repo",
-  "section_hint": "optional",
-  "manual_text": "paste social post text / lesson lines here",
-  "notes": "optional notes",
-  "status": "Inbox", "effort": "30m", "priority_boost": 0 }
+## Confidence & LLM
+
+- `confidence: "high"` — real extracted text (transcript, OCR, README, article
+  body, playlist entries). `"low"` — title/path only.
+- **Ollama** (`llm.py`) optionally enriches tags/category/priority/checklist.
+  If Ollama is not running or errors, the deterministic keyword engine is used
+  silently — the pipeline never crashes.
+
+## Tests
+
+```bash
+pytest tests/ -v        # 19 tests, fully offline (network mocked)
 ```
 
-Response includes the created `item` (with auto tags, category, priority
-score, hierarchical checklist), `suggested_section`, `duplicate` (if the URL
-was already saved), `status` (`ok` / `partial` / `needs_manual_paste`), and an
-`inspector` summary of what was fetched.
+## Windows / WSL notes
 
-## Inspector coverage
-
-- **GitHub** — repo metadata + README summary via the public API
-- **YouTube** — video vs playlist vs channel; real entry list via `yt-dlp`,
-  oEmbed fallback
-- **Articles/Web** — `<title>`, meta description, h1/h2 headings, outbound links
-- **Social/Courses** (LinkedIn, Facebook, TikTok, Reddit, Udemy, Coursera) —
-  Reddit via public JSON; the rest return `needs_manual_paste` and extract
-  links from `manual_text` (login walls can't be bypassed server-side either)
-- **Local paths** — no fetch; checklist built from pasted file lists
-
-CORS is fully open for local HTML access.
+- Run from **WSL** or Windows — both work. For `yt-dlp` captions and Whisper,
+  prefer WSL/Linux (better binary support).
+- Local paths in ingest (`C:\Study\...`, `/home/...`) are resolved on the
+  **server's** filesystem — the path must exist where uvicorn runs.
+- File uploads (`/api/ingest-file`) are stored under `uploads/` and processed
+  with page/time caps so OCR/Whisper jobs stay bounded.

@@ -2,6 +2,12 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 httpx>=0.27
 beautifulsoup4>=4.12
-# Optional but recommended: real YouTube playlist/channel extraction.
-# Without it the server falls back to YouTube oEmbed (title only).
+python-multipart>=0.0.9
+pymupdf>=1.24
+# Optional but recommended: real YouTube playlist/channel + caption extraction.
+# Without it YouTube falls back to oEmbed (title + author only).
 yt-dlp>=2024.8.6
+# Optional: GitHub API rate limit is 60/hr unauthenticated; set GITHUB_TOKEN env.
+# Optional LLM: run Ollama locally (ollama pull llama3.1:8b) — engine works
+# without it via the deterministic keyword fallback.
+pytest>=8.0

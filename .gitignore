@@ -6,3 +6,4 @@ venv/
 *.db
 checklist_vault.db
 .DS_Store
+uploads/

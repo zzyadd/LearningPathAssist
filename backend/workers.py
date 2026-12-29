@@ -1,0 +1,140 @@
+"""Background worker — polls the SQLite jobs table and processes ingest jobs.
+
+Design notes:
+- The jobs TABLE is the queue (no in-memory asyncio.Queue) → immune to
+  event-loop rebinding, worker restarts, and process crashes.
+- Workers run jobs via asyncio.to_thread so blocking extractors
+  (PDF OCR / Whisper / LLM / HTTP) never stall the event loop.
+- On startup, jobs orphaned in 'running' are reset to 'queued'.
+"""
+
+import asyncio
+import os
+import re
+
+from . import extractors, router
+from .db import create_job, db, get_job, set_job
+from .models import detect_platform_type, now_iso
+
+UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+POLL_INTERVAL = 0.4   # seconds between queue polls when idle
+_worker_task = None
+
+
+def enqueue(kind, payload):
+    return create_job(kind, payload)
+
+
+def _next_queued_job():
+    """Atomically claim the oldest queued job (single-worker safe)."""
+    with db() as c:
+        row = c.execute(
+            "SELECT id FROM jobs WHERE status='queued' "
+            "ORDER BY created_at LIMIT 1").fetchone()
+        if row:
+            c.execute("UPDATE jobs SET status='running', updated_at=? WHERE id=?",
+                      (now_iso(), row["id"]))
+            return row["id"]
+    return None
+
+
+async def _worker():
+    while True:
+        jid = await asyncio.to_thread(_next_queued_job)
+        if jid is None:
+            await asyncio.sleep(POLL_INTERVAL)
+            continue
+        try:
+            await asyncio.to_thread(_process_claimed, jid)
+        except Exception as e:
+            set_job(jid, "error", error=str(e))
+
+
+def _process_claimed(jid):
+    job = get_job(jid)
+    if not job or job["status"] == "done":
+        return
+    try:
+        payload = job["payload"]
+        kind = job["kind"]
+
+        if kind == "url":
+            raw = payload.get("url", "")
+            _platform, rtype, is_local = detect_platform_type(raw)
+
+            # Local path that exists on the server → file/folder extractors
+            if is_local and os.path.exists(os.path.expanduser(raw)):
+                p = os.path.expanduser(raw)
+                if rtype == "Folder" or os.path.isdir(p):
+                    insp = extractors.scan_folder(p)
+                else:
+                    insp = extractors.inspect_local_file(p)
+                result = router.ingest_payload(payload, insp, detected_from=p)
+            elif re.match(r"^https?://", raw or "", re.I):
+                platform, rtype, _ = detect_platform_type(raw)
+                insp = extractors.inspect_remote(raw, platform, rtype)
+                result = router.ingest_payload(payload, insp)
+            else:
+                # raw text / title only
+                result = router.ingest_payload(
+                    payload, extractors.InspectResult(), detected_from=raw)
+
+        elif kind == "file":
+            path = payload.get("stored_path")
+            name = payload.get("original_name") or os.path.basename(path or "")
+            ext = os.path.splitext(name)[1].lower()
+            if not path or not os.path.isfile(path):
+                raise RuntimeError("uploaded file missing")
+            if ext in (".pdf", ".md", ".txt", ".mp4", ".mkv", ".avi",
+                       ".mov", ".webm", ".srt", ".vtt"):
+                insp = extractors.inspect_local_file(path)
+            else:
+                insp = extractors.InspectResult(
+                    status="needs_context",
+                    error=f"unsupported type {ext}")
+            # detection keys off the ORIGINAL filename, not the server path
+            result = router.ingest_payload(payload, insp, detected_from=name)
+            result["item"]["title"] = payload.get("title_hint") or name
+
+        elif kind == "folder":
+            path = payload.get("path") or payload.get("url") or ""
+            p = os.path.expanduser(path)
+            if not os.path.isdir(p):
+                raise RuntimeError("folder not found on server")
+            insp = extractors.scan_folder(p)
+            result = router.ingest_payload(payload, insp, detected_from=p)
+
+        else:
+            raise RuntimeError(f"unknown job kind {kind}")
+
+        router.persist_ingest(result)
+        set_job(jid, "done", result=result)
+    except Exception as e:
+        set_job(jid, "error", error=str(e))
+
+
+def start_worker():
+    global _worker_task
+    # recover jobs orphaned in 'running' by a previous shutdown/crash
+    try:
+        with db() as c:
+            c.execute("UPDATE jobs SET status='queued', updated_at=? "
+                      "WHERE status='running'", (now_iso(),))
+    except Exception:
+        pass
+    if _worker_task is None or _worker_task.done():
+        _worker_task = asyncio.create_task(_worker())
+
+
+async def stop_worker():
+    global _worker_task
+    if _worker_task:
+        _worker_task.cancel()
+        try:
+            await _worker_task
+        except asyncio.CancelledError:
+            pass
+        _worker_task = None

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ChecklistVault — مركز التعلم والموارد</title>
+<title>AutoChecklist Engine — محرك الـ Checklist الذكي</title>
 <style>
   :root{
     --bg:#0d1117; --card:#161b22; --card2:#1c2129; --border:#30363d;
@@ -227,7 +227,7 @@
   <div class="head-inner">
     <div class="head-row">
       <div class="brand">
-        <h1><span class="logo">🗂️</span> ChecklistVault <span style="font-size:12px;color:var(--muted);font-weight:400">مركز التعلم والموارد</span></h1>
+        <h1><span class="logo">🗂️</span> AutoChecklist Engine <span style="font-size:12px;color:var(--muted);font-weight:400">محرك الـ Checklist الذكي — محلي 100%</span></h1>
         <div class="sub">Local-first personal learning hub — كل بياناتك محفوظة في متصفحك فقط</div>
       </div>
       <div class="progress-wrap">
@@ -306,7 +306,12 @@
     <div class="modal-head"><h2>⚡ Quick Capture</h2><button class="modal-close" onclick="closeModal('mQuickCapture')">✕</button></div>
     <div class="modal-body">
       <div id="dupWarn" class="warn-banner hidden"></div>
-      <div class="detect-preview" id="detectPreview">الصق رابطاً أو نص منشور أو مسار ملف — سيتم اكتشاف المنصة والنوع تلقائياً.</div>
+      <div class="detect-preview" id="detectPreview">الصق رابطاً أو نص منشور أو مسار ملف — سيتم اكتشاف المنصة والنوع تلقائياً. أو ارفع ملفاً مباشرة (PDF / فيديو / نص).</div>
+      <div id="uploadRow" style="display:none">
+        <input type="file" id="qcFile" accept=".pdf,.md,.txt,.mp4,.mkv,.avi,.mov,.webm,.srt,.vtt" class="hidden" onchange="onQcFileChosen(event)">
+        <button class="btn" onclick="document.getElementById('qcFile').click()">📎 رفع ملف (PDF / فيديو / نص) — يتفحص على السيرفر</button>
+        <span id="qcFileName" style="font-size:12px;color:var(--muted);margin-inline-start:8px"></span>
+      </div>
       <div class="form-grid">
         <div class="field full"><label>الرابط / المسار المحلي / عنوان المورد *</label><input id="qcTitle" placeholder="https://youtube.com/... أو C:\Study\... أو عنوان المورد"></div>
         <div class="field"><label>المنصة (تلقائي)</label><select id="qcPlatform"><option value="">— اكتشاف تلقائي —</option></select></div>
@@ -497,7 +502,7 @@ function now(){ return new Date().toISOString(); }
 /* ================= Backend API bridge (FastAPI + SQLite) =================
    If server.py is running on :8000 the app uses it for state + link
    ingestion; otherwise it silently falls back to localStorage/Syncthing. */
-const API_BASE = "http://localhost:8000";
+const API_BASE = (location.protocol.startsWith("http")) ? "" : "http://localhost:8000";
 let serverOnline = false, apiSaveTimer = null;
 
 async function checkServer(){
@@ -524,6 +529,62 @@ function ensureSectionByTitle(name){
     state.sections.push(s);
   }
   return s.id;
+}
+const _sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function pollJob(jobId){
+  // Heavy jobs (PDF OCR / Whisper / LLM) can take a while — poll up to ~4 min.
+  for(let i=0;i<200;i++){
+    await _sleep(1200);
+    try{
+      const r=await fetch(API_BASE+"/api/jobs/"+jobId);
+      const j=await r.json();
+      if(j.status==="done") return j.result;
+      if(j.status==="error") throw new Error(j.error||"job failed");
+    }catch(e){ if(e.message&&e.message!=="job failed"){} else throw e; }
+  }
+  throw new Error("job timeout");
+}
+async function ingestFileViaServer(file){
+  const fd=new FormData();
+  fd.append("file",file);
+  fd.append("manual_text",document.getElementById("qcRaw").value||"");
+  fd.append("notes",document.getElementById("qcNotes").value||"");
+  fd.append("status",document.getElementById("qcStatus").value||"");
+  fd.append("effort",document.getElementById("qcEffort").value||"");
+  fd.append("priority_boost",document.getElementById("qcBoost").value||"0");
+  const r=await fetch(API_BASE+"/api/ingest-file",{method:"POST",body:fd});
+  const d=await r.json();
+  if(!r.ok||!d.job_id) throw new Error(d.error||"upload failed");
+  return pollJob(d.job_id);
+}
+let qcFile=null;
+function onQcFileChosen(ev){
+  qcFile=ev.target.files[0]||null;
+  document.getElementById("qcFileName").textContent=qcFile
+    ?qcFile.name+" ("+(qcFile.size/1048576).toFixed(1)+"MB)":"";
+}
+/* Shared result handler for both /api/ingest and /api/ingest-file jobs. */
+function finishIngestResult(data,manualSection){
+  if(data.duplicate){
+    closeModal("mQuickCapture");
+    askConfirm("رابط مكرر محتمل","هذا الرابط محفوظ مسبقاً: \""+esc(data.duplicate.title)+"\"",[
+      {label:"فتح العنصر الموجود",val:"edit"},{label:"إلغاء",val:"cancel"}],c=>{
+      if(c==="edit")openEditItem(data.duplicate.id);
+    });
+    return true;
+  }
+  const item=data.item||{};
+  item.status=document.getElementById("qcStatus").value||item.status;
+  item.effort=document.getElementById("qcEffort").value||item.effort;
+  if(manualSection) item.sectionId=manualSection;
+  else if(!item.sectionId||item.sectionId==="") item.sectionId=ensureSectionByTitle(data.suggested_section);
+  state.items.push(item);
+  saveState(); closeModal("mQuickCapture"); renderAll(); updateAIButtons();
+  const st=(data.inspector&&data.inspector.status)||"";
+  toast(st==="needs_context"
+    ?"⚠️ تم الحفظ — الموقع محمي، الصق نص المنشور لإثراء العناصر الفرعية"
+    :"✅ تم الحفظ عبر السيرفر");
+  return true;
 }
 
 function defaultState(){
@@ -905,6 +966,7 @@ function renderItem(it){
           <span class="badge type">${esc(it.resourceType)}</span>
           <span class="badge prio ${prioBadgeClass(it.priorityLevel)}">${it.priorityScore} · ${esc(it.priorityLevel)}</span>
           <span class="badge st">${esc(it.status)}</span>
+          ${it.confidence?`<span class="badge ${it.confidence==='high'?'eff':'prio'}" title="ثقة الاستخراج">🎯 ${it.confidence==='high'?'HIGH':'LOW'}</span>`:""}
           <span class="badge eff">⏱ ${esc(it.effort)}</span>
           ${(it.tags||[]).map(t=>`<span class="badge clickable tag-pill" style="cursor:pointer" onclick="toggleTagFilter('${esc(t)}')">#${esc(t)}</span>`).join("")}
         </div>
@@ -1040,8 +1102,11 @@ function askDeleteItem(id){
 /* ---------- Quick Capture ---------- */
 let qcDup=null;
 function openQuickCapture(secId){
-  qcDup=null;
+  qcDup=null; qcFile=null;
   ["qcTitle","qcRaw","qcLines","qcCount","qcFiles","qcNotes","qcTags"].forEach(i=>document.getElementById(i).value="");
+  document.getElementById("qcFile").value="";
+  document.getElementById("qcFileName").textContent="";
+  document.getElementById("uploadRow").style.display=serverOnline?"":"none";
   document.getElementById("qcBoost").value=0;
   document.getElementById("qcPlaylistWrap").style.display="none";
   document.getElementById("qcCountWrap").style.display="none";
@@ -1126,42 +1191,34 @@ async function submitQuickCapture(){
   const manualSection = (sectionSel && sectionSel!=="__auto") ? sectionSel : null;
   const sectionId = manualSection || (state.sections[0]?state.sections[0].id:null);
 
-  // ---- Server mode: FastAPI inspects the link & builds the item ----
+  // ---- Server mode: FastAPI ingests via background worker queue ----
   if(serverOnline){
     try{
-      const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
-          url:title,
-          manual_text:[document.getElementById("qcRaw").value,document.getElementById("qcNotes").value].filter(Boolean).join("\n\n"),
-          notes:document.getElementById("qcNotes").value,
-          status:document.getElementById("qcStatus").value,
-          effort:document.getElementById("qcEffort").value,
-          priority_boost:parseInt(document.getElementById("qcBoost").value)||0
-        })});
-      if(resp.ok){
-        const data=await resp.json();
-        if(data.duplicate){
-          closeModal("mQuickCapture");
-          askConfirm("رابط مكرر محتمل","هذا الرابط محفوظ مسبقاً: \""+esc(data.duplicate.title)+"\"",[
-            {label:"فتح العنصر الموجود",val:"edit"},{label:"إلغاء",val:"cancel"}],c=>{
-            if(c==="edit")openEditItem(data.duplicate.id);
-          });
-          return;
-        }
-        const item=data.item||{};
-        item.status=document.getElementById("qcStatus").value||item.status;
-        item.effort=document.getElementById("qcEffort").value||item.effort;
-        if(manualSection) item.sectionId=manualSection;
-        else if(!item.sectionId||item.sectionId==="") item.sectionId=ensureSectionByTitle(data.suggested_section);
-        state.items.push(item);
-        saveState(); closeModal("mQuickCapture"); renderAll(); updateAIButtons();
-        toast(data.status==="needs_manual_paste"
-          ?"⚠️ تم الحفظ — الموقع محمي، الصق نص المنشور في المرة القادمة لإثراء العناصر الفرعية"
-          :"✅ تم الحفظ عبر السيرفر");
-        return;
+      let data=null;
+      if(qcFile){
+        toast("⏳ رفع ومعالجة الملف (قد يستغرق دقائق مع OCR/AI)…");
+        data=await ingestFileViaServer(qcFile);
+      }else{
+        toast("⏳ جاري المعالجة على السيرفر…");
+        const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            url:title,
+            manual_text:[document.getElementById("qcRaw").value,document.getElementById("qcNotes").value].filter(Boolean).join("\n\n"),
+            notes:document.getElementById("qcNotes").value,
+            status:document.getElementById("qcStatus").value,
+            effort:document.getElementById("qcEffort").value,
+            priority_boost:parseInt(document.getElementById("qcBoost").value)||0
+          })});
+        const d0=await resp.json();
+        if(resp.ok && d0.job_id) data=await pollJob(d0.job_id);
+        else throw new Error(d0.error||"ingest rejected");
       }
-    }catch(e){ /* server unreachable mid-session → local engine */ }
+      if(data && finishIngestResult(data,manualSection)) return;
+    }catch(e){
+      console.warn("server ingest failed, falling back to local engine:",e);
+      toast("⚠️ السيرفر لم يستجب — سيُستخدم المحرك المحلي");
+    }
   }
   const tags=(document.getElementById("qcTags").value||"").split(",").map(t=>t.trim()).filter(Boolean);
 
@@ -1308,7 +1365,7 @@ function renderWatchlist(){
       <div class="wl-foot">
         <span style="font-size:11px;color:var(--muted)">${new Date(w.createdAt).toLocaleDateString()}</span>
         <div style="display:flex;gap:6px">
-          <button class="btn sm primary" onclick="promoteWatchlist('${w.id}')">⬆ Promote to Roadmap</button>
+          <button class="btn sm primary" onclick="promoteWatchlist('${w.id}')" title="نقل إلى الخريطة النشطة">⬆ Promote to Pipeline</button>
           <button class="btn sm" onclick="openWatchlistModal('${w.id}')">✏️</button>
           <button class="btn sm danger" onclick="deleteWatchlist('${w.id}')">🗑</button>
         </div>

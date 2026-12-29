@@ -1,0 +1,13 @@
+# Optional heavy extractors — install only what your hardware supports.
+# Everything degrades gracefully when these are absent.
+
+# PDF OCR fallback (needs the Tesseract binary too: https://github.com/UB-Mannheim/tesseract/wiki)
+pytesseract>=0.3.10
+pillow>=10.0
+
+# Local video transcription (Whisper) — pick ONE:
+faster-whisper>=1.0        # faster, CPU-friendly
+# openai-whisper>=20231117 # alternative
+
+# pypdf is an optional second PDF text extractor (PyMuPDF is already in requirements.txt)
+pypdf>=4.0
