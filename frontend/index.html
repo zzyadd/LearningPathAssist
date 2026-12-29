@@ -423,6 +423,12 @@
     <div class="modal-head"><h2>⇅ Multi-Device Sync</h2><button class="modal-close" onclick="closeModal('mSync')">✕</button></div>
     <div class="modal-body">
       <div class="field"><label>آخر مزامنة: <span id="lastSync">—</span></label></div>
+      <hr class="sep">
+      <div style="font-size:13px;font-weight:700">🧠 محرك الذكاء الاصطناعي (Ollama)</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)">
+        <input type="checkbox" id="llmToggle" style="width:auto" onchange="toggleLLM(this.checked)"> تفعيل إثراء الـ LLM أثناء المعالجة (tags/priority/checklist أدق)
+      </label>
+      <div style="font-size:11px;color:var(--muted);line-height:1.6">يشتغل <b>on-demand فقط</b> — وقت الـ ingest job وخلاص، ومفيش أي حمل في الخلفية. محتاج <code>ollama serve</code> + موديل (مثلاً <code>ollama pull llama3.1:8b</code>).</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="exportJSON()">⬇ Export JSON Backup</button>
         <label class="btn" style="cursor:pointer">⬆ Import JSON Backup<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
@@ -2035,8 +2041,13 @@ function openSyncModal(){
   document.getElementById("keepToken").checked = !!(state.settings.gistToken||"");
   document.getElementById("gistId").value=state.settings.gistId||"";
   document.getElementById("lastSync").textContent=state.settings.lastSyncedAt?new Date(state.settings.lastSyncedAt).toLocaleString():"—";
+  document.getElementById("llmToggle").checked = state.settings.llmEnabled!==false;
   updateFSStatus();
   openModal("mSync");
+}
+function toggleLLM(on){
+  state.settings.llmEnabled = !!on; saveState();
+  toast(on?"🧠 LLM enrichment مفعّل (يشتغل وقت المعالجة بس)":"🧠 LLM enrichment متوقّف — القواعد الحتمية بس");
 }
 async function gistPush(){
   const token=document.getElementById("gistToken").value.trim();
