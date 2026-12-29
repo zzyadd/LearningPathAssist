@@ -247,6 +247,7 @@
       <select class="btn" id="aiModelSel" onchange="setAIModel(this.value)" title="موديل الـ AI المحلي — الأحجام الأكبر أذكى لكن أبطأ وأثقل"></select>
       <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
       <select class="btn" id="packSelect" onchange="onPackChange(this.value)" title="Domain Pack — كلمات جاهزة بتقوّي وسوم وسكور تصنيف معينة (Supply Chain / Finance / AI…)"></select>
+      <button class="btn hidden" id="btnPending" onclick="processPendingItems()" title="عناصر محفوظة من الموبايل بتستنى المعالجة على السيرفر"></button>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
       <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
       <button class="btn danger" onclick="resetSeed()">↺ Reset to Seed Data</button>
@@ -565,6 +566,46 @@ async function ingestFileViaServer(file){
   return pollJob(d.job_id);
 }
 let qcFile=null;
+/* ---------- reprocess / pending mobile captures ---------- */
+async function reprocessItem(itemId){
+  if(!serverOnline){toast("السيرفر غير متاح","err");return;}
+  toast("⏳ جاري إعادة المعالجة على السيرفر…");
+  try{
+    const r=await fetch(API_BASE+"/api/process-item/"+itemId,{method:"POST"});
+    const j=await r.json();
+    if(!j.ok) throw new Error(j.error||"rejected");
+    const res=await pollJob(j.job_id);
+    if(res&&res.item){
+      const idx=state.items.findIndex(i=>i.id===itemId);
+      if(idx>=0){ state.items[idx]=res.item; }
+      saveState(); renderAll();
+      toast("✅ تم إعادة المعالجة");
+    }
+  }catch(e){ toast("فشلت إعادة المعالجة: "+(e.message||e),"err"); }
+}
+async function processPendingItems(){
+  // Items captured on weak devices (mobile) carry pendingProcess:true.
+  // When the laptop server is reachable, run the full workflow on them.
+  const pend=state.items.filter(i=>i.pendingProcess);
+  if(!serverOnline||!pend.length) return;
+  try{
+    const r=await fetch(API_BASE+"/api/process-pending",{method:"POST"});
+    const j=await r.json();
+    if(!j.ok||!j.queued) return;
+    toast("⏳ "+j.queued+" عنصر في الانتظار — المعالجة على السيرفر…");
+    for(const jid of j.job_ids){
+      try{
+        const res=await pollJob(jid);
+        if(res&&res.item){
+          const idx=state.items.findIndex(i=>i.id===res.item.id);
+          if(idx>=0) state.items[idx]=res.item;
+        }
+      }catch(e){ /* leave pendingProcess flag for next sync */ }
+    }
+    saveState(); renderAll();
+    toast("✅ تمت معالجة العناصر المعلّقة");
+  }catch(e){ /* server hiccup — retry on next sync */ }
+}
 function onQcFileChosen(ev){
   qcFile=ev.target.files[0]||null;
   document.getElementById("qcFileName").textContent=qcFile
@@ -818,6 +859,10 @@ function renderHeader(){
     <span class="kpi" id="apiChip" title="حالة السيرفر المحلي">🖥️ API: ${serverOnline?"ONLINE":"OFFLINE"}</span>
     <span class="kpi" id="aiChip" title="حالة محرك الذكاء الاصطناعي المحلي">🧠 AI: ${aiLabel()}</span>`;
   updateAIButtons();
+  // pending mobile captures waiting for the laptop/server to process them
+  const pend=state.items.filter(i=>i.pendingProcess).length;
+  const bp=document.getElementById("btnPending");
+  if(bp){ bp.classList.toggle("hidden",!pend); bp.textContent="⏳ Pending ("+pend+")"; }
 }
 
 function renderFilters(){
@@ -1025,6 +1070,7 @@ function renderItem(it){
           <span class="badge prio ${prioBadgeClass(it.priorityLevel)}">${it.priorityScore} · ${esc(it.priorityLevel)}</span>
           <span class="badge st">${esc(it.status)}</span>
           ${it.confidence?`<span class="badge ${it.confidence==='high'?'eff':'prio'}" title="ثقة الاستخراج">🎯 ${it.confidence==='high'?'HIGH':'LOW'}</span>`:""}
+          ${it.pendingProcess?`<span class="badge prio" title="اتحفظ من جهاز ضعيف (موبايل) — هيترن الـ workflow الكامل على السيرفر أول ما يتصل">⏳ Pending — queued for laptop processing</span>`:""}
           <span class="badge eff">⏱ ${esc(it.effort)}</span>
           ${(it.tags||[]).map(t=>{
             const ev=(it.tagEvidence&&it.tagEvidence[t])||[];
@@ -1041,6 +1087,7 @@ function renderItem(it){
       </div>
       <div class="item-actions">
         <button class="btn sm" onclick="openEditItem('${it.id}')">✏️ Edit</button>
+        ${serverOnline?`<button class="btn sm" onclick="reprocessItem('${it.id}')" title="إعادة استخراج + إعادة تصنيف + إعادة ترتيب العنصر على السيرفر">🔄</button>`:""}
         ${findDuplicate(it.urlOrPath)&&findDuplicate(it.urlOrPath).id!==it.id?`<span class="badge prio" title="رابط مكرر محتمل">⚠ Duplicate?</span>`:""}
         <button class="btn sm danger" onclick="askDeleteItem('${it.id}')">🗑</button>
       </div>
@@ -1327,7 +1374,8 @@ async function submitQuickCapture(){
     priorityScore:0,priorityLevel:"P4 Low",
     manualPriorityBoost:parseInt(document.getElementById("qcBoost").value)||0,
     notes:document.getElementById("qcNotes").value,rawPostText:raw,
-    checklist,createdAt:now(),updatedAt:now()};
+    checklist,pendingProcess:!serverOnline,   // weak device → laptop processes later
+    createdAt:now(),updatedAt:now()};
   // auto-tags
   const auto = state.settings.autoTagEnabled!==false
     ? autoTags([title,raw,document.getElementById("qcNotes").value].join(" ")) : [];
@@ -2002,6 +2050,7 @@ function resetSeed(){
   }
   updateAIButtons();
   loadPacks();
+  if(serverOnline) processPendingItems();  // laptop picks up mobile captures
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.
@@ -2020,6 +2069,19 @@ function resetSeed(){
       if(rt){ const r2=document.getElementById("qcRaw"); if(r2) r2.value=rt; }
     },300);
   }
+  // Auto-reconnect: if the backend was offline at boot (e.g. laptop asleep),
+  // keep checking — when it comes back, push local state and run pending jobs.
+  setInterval(async()=>{
+    if(serverOnline) return;
+    const on=await checkServer();
+    if(!on) return;
+    serverOnline=true; renderHeader(); loadPacks();
+    if(state.items.some(i=>i.pendingProcess)){
+      saveState();              // push local (incl. pending) state to SQLite
+      processPendingItems();    // laptop runs the heavy workflow for mobile
+    }
+    toast("🖥️ السيرفر رجع ONLINE");
+  },30000);
 })();
 </script>
 </body>

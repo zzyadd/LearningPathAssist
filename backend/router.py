@@ -148,6 +148,7 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         "notes": notes,
         "rawPostText": manual_text,
         "checklist": checklist,
+        "checklistAuto": True,   # auto-generated → safe to rebuild on reprocess
         "confidence": insp.confidence if insp.confidence in ("high", "low") else "low",
         "tagEvidence": tag_ev,
         "createdAt": now_iso(),
@@ -194,6 +195,37 @@ def ingest_payload(payload, insp: extractors.InspectResult,
                 "links_found": len(insp.outbound_links),
                 "error": insp.error,
             }}
+
+
+def reprocess_item(item, insp: extractors.InspectResult):
+    """Re-run tagging/scoring/extraction enrichment on an EXISTING item
+    (used by pending mobile captures and the manual re-process button).
+    Rebuilds the checklist only when it was auto-generated — manual edits
+    are never wiped."""
+    corpus = " ".join([item.get("title", ""), item.get("urlOrPath", ""),
+                       item.get("notes", ""), item.get("rawPostText", ""),
+                       insp.description or "", insp.extra_text or "",
+                       " ".join(item.get("tags") or [])])
+    tags = auto_tags(corpus)
+    if tags:
+        item["tags"] = tags[:8]
+    item["tagEvidence"] = tag_evidence(corpus)
+    cat = suggest_category(item.get("tags") or [])
+    if cat != "General":
+        item["category"] = cat
+    if insp.confidence in ("high", "low"):
+        item["confidence"] = insp.confidence
+    item["pendingProcess"] = False
+    if item.get("checklistAuto", True):
+        platform, rtype, _ = detect_platform_type(
+            item.get("urlOrPath") or item.get("title", ""))
+        subs = build_checklist(platform, rtype, insp,
+                               item.get("rawPostText", ""), insp.file_entries)
+        if subs:
+            item["checklist"] = subs
+    refresh_priority(item)
+    item["updatedAt"] = now_iso()
+    return item
 
 
 def persist_ingest(result):

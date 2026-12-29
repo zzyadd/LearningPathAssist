@@ -107,6 +107,32 @@ def _process_claimed(jid):
             insp = extractors.scan_folder(p)
             result = router.ingest_payload(payload, insp, detected_from=p)
 
+        elif kind == "reprocess":
+            # Re-run extraction/enrichment on an item that was captured on a
+            # weak device (e.g. mobile) and queued as pendingProcess.
+            from .db import get_state, save_state
+            iid = payload.get("item_id")
+            state = get_state()
+            item = next((i for i in (state or {}).get("items", [])
+                         if i.get("id") == iid), None)
+            if not item:
+                raise RuntimeError("item not found")
+            url = item.get("urlOrPath", "")
+            if re.match(r"^https?://", url or "", re.I):
+                platform, rtype, _ = detect_platform_type(url)
+                insp = extractors.inspect_remote(url, platform, rtype)
+            else:
+                # no fetchable URL — enrich from stored raw text/notes only
+                insp = extractors.InspectResult(
+                    status="ok", confidence=item.get("confidence", "low"),
+                    extra_text="\n".join(x for x in
+                        [item.get("rawPostText", ""), item.get("notes", "")]
+                        if x))
+            router.reprocess_item(item, insp)
+            save_state(state)
+            set_job(jid, "done", result={"item": item})
+            return
+
         else:
             raise RuntimeError(f"unknown job kind {kind}")
 

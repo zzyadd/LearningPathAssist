@@ -28,7 +28,22 @@ checklist, and re-sorts the roadmap automatically.
 └── README.md
 ```
 
-## Setup
+## For end users (no terminal needed)
+
+**Windows:** double-click **`start.bat`** — it auto-installs dependencies on
+first run, starts the backend, and opens the browser at `localhost:8000`.
+Keep the black window open while using the app.
+
+**macOS:** double-click **`start.command`** (right-click → Open the first
+time). **Linux/WSL:** run `./start.sh` once.
+
+**Offline / no backend:** double-click `index.html` (or
+`frontend/index.html`) — the UI works fully standalone with localStorage +
+Syncthing folder sync. Items captured while the backend is offline are
+flagged `⏳ Pending` and automatically processed by the laptop/server the
+moment it comes online (every 30 s the UI re-checks).
+
+## Setup (developers)
 
 ```bash
 cd AutoChecklist-Engine

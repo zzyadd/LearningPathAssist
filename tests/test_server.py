@@ -233,3 +233,33 @@ def test_search_endpoint():
         j = r.json()
         assert j["ok"] and j["count"] >= 1
         assert j["results"][0]["id"]
+
+
+def test_process_item_reprocess():
+    with TestClient(app) as client:
+        d = ingest(client, {"url": "https://example.com/kafka-pipeline",
+                            "manual_text": "data engineering kafka airflow"})
+        iid = d["item"]["id"]
+        r = client.post(f"/api/process-item/{iid}")
+        assert r.json()["ok"] is True
+        j = wait_job(client, r.json()["job_id"])
+        assert j["item"]["pendingProcess"] is False
+        # 404 for missing item
+        assert client.post("/api/process-item/nope").status_code == 404
+
+
+def test_process_pending_endpoint():
+    with TestClient(app) as client:
+        # flag an existing item as pending then batch-process
+        st = client.get("/api/state").json()
+        if st["items"]:
+            st["items"][0]["pendingProcess"] = True
+            client.post("/api/state", json={"state": st})
+        r = client.post("/api/process-pending")
+        j = r.json()
+        assert j["ok"] is True
+        assert j["queued"] >= 1
+        for jid in j["job_ids"]:
+            wait_job(client, jid)
+        st2 = client.get("/api/state").json()
+        assert not any(i.get("pendingProcess") for i in st2["items"])

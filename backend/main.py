@@ -160,6 +160,32 @@ def api_jobs(limit: int = 20):
     return {"ok": True, "jobs": [dict(r) for r in rows]}
 
 
+@app.post("/api/process-item/{item_id}")
+def api_process_item(item_id: str):
+    """Queue a reprocess job for one item (re-extract + re-tag + re-score).
+    Used for pending mobile captures and the manual re-process button."""
+    st = get_state()
+    if not st or not any(i.get("id") == item_id
+                         for i in st.get("items", [])):
+        return JSONResponse({"ok": False, "error": "item not found"},
+                            status_code=404)
+    jid = workers.enqueue("reprocess", {"item_id": item_id})
+    return {"ok": True, "job_id": jid}
+
+
+@app.post("/api/process-pending")
+def api_process_pending():
+    """Queue reprocess jobs for every item flagged pendingProcess — e.g.
+    links captured on a phone that synced over but couldn't be processed
+    there. The laptop does the heavy lifting when it comes online."""
+    st = get_state()
+    if not st:
+        return JSONResponse({"ok": False, "error": "no state"}, status_code=404)
+    ids = [i["id"] for i in st.get("items", []) if i.get("pendingProcess")]
+    jids = [workers.enqueue("reprocess", {"item_id": i}) for i in ids]
+    return {"ok": True, "queued": len(jids), "job_ids": jids}
+
+
 @app.get("/api/jobs/{job_id}")
 def api_job(job_id: str):
     job = db.get_job(job_id)
