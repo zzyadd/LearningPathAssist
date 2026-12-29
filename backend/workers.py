@@ -14,7 +14,8 @@ import re
 
 from . import extractors, router
 from .db import create_job, db, fail_job, get_job, set_job
-from .models import detect_platform_type, now_iso
+from .models import (detect_platform_type, now_iso, refresh_priority,
+                     suggest_section, tag_evidence)
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "uploads")
@@ -131,6 +132,59 @@ def _process_claimed(jid):
             router.reprocess_item(item, insp)
             save_state(state)
             set_job(jid, "done", result={"item": item})
+            return
+
+        elif kind == "enrich":
+            # Server-side AI re-organize: LLM-enrich every item (Ollama),
+            # re-section and re-score. Runs on the laptop — the phone just
+            # asks for it. Deterministic fallback if Ollama is offline.
+            from . import llm
+            from .db import get_state, save_state
+            state = get_state()
+            items = (state or {}).get("items", [])
+            if not llm.llm_available():
+                # Ollama offline → still refresh deterministic scoring/tags
+                for it in items:
+                    corpus = " ".join([it.get("title",""), it.get("urlOrPath",""),
+                                       it.get("notes",""), it.get("rawPostText",""),
+                                       " ".join(it.get("tags") or []),
+                                       it.get("category","")])
+                    it["tagEvidence"] = tag_evidence(corpus)
+                    refresh_priority(it)
+                    sid, _ = suggest_section(state, it)
+                    if sid: it["sectionId"] = sid
+                    it["updatedAt"] = now_iso()
+                save_state(state)
+                set_job(jid, "done",
+                        result={"enriched": 0, "total": len(items),
+                                "reason": "ollama offline — deterministic refresh only"})
+                return
+            done = 0
+            for it in items:
+                if not llm.llm_enabled(state):
+                    break
+                try:
+                    res = llm.llm_enrich(
+                        it, extra_context=" ".join(x for x in [
+                            it.get("rawPostText",""), it.get("notes","")] if x)[:4000])
+                    if res:
+                        llm.apply_llm_result(it, res)
+                        corpus = " ".join([it.get("title",""), it.get("urlOrPath",""),
+                                           it.get("notes",""), it.get("rawPostText",""),
+                                           " ".join(it.get("tags") or []),
+                                           it.get("category","")])
+                        it["tagEvidence"] = tag_evidence(corpus)
+                        sid, _ = suggest_section(state, it)
+                        if sid: it["sectionId"] = sid
+                        refresh_priority(it)
+                        it["updatedAt"] = now_iso()
+                        done += 1
+                except Exception:
+                    continue
+                save_state(state)   # incremental — survives long jobs
+            save_state(state)
+            set_job(jid, "done",
+                    result={"enriched": done, "total": len(items)})
             return
 
         else:

@@ -166,6 +166,15 @@ def api_jobs(limit: int = 20):
     return {"ok": True, "jobs": [dict(r) for r in rows]}
 
 
+@app.post("/api/reorganize")
+def api_reorganize():
+    """Server-side AI re-organize: LLM-enrich + re-section + re-score every
+    item on the laptop (Ollama). The UI uses this when the in-browser
+    WebLLM engine isn't loaded — e.g. phones/tablets."""
+    jid = workers.enqueue("enrich", {})
+    return {"ok": True, "job_id": jid}
+
+
 @app.post("/api/process-item/{item_id}")
 def api_process_item(item_id: str):
     """Queue a reprocess job for one item (re-extract + re-tag + re-score).

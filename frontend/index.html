@@ -245,7 +245,7 @@
       <button class="btn" onclick="openSyncModal()">⇅ Multi-Device Sync</button>
       <button class="btn" id="btnAI" onclick="toggleAI()">🧠 AI Engine</button>
       <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
-      <select class="btn" id="packSelect" onchange="onPackChange(this.value)" title="Domain Pack — كلمات جاهزة بتقوّي وسوم وسكور تصنيف معينة (Supply Chain / Finance / AI…)"></select>
+      <select class="btn" id="packSelect" onchange="onPackChange(this.value)" title="Domain Pack — كلمات جاهزة بتقوّي وسوم وسكور تصنيف معينة (Supply Chain / Finance / AI…)"><option value="" disabled selected>…</option></select>
       <button class="btn hidden" id="btnPending" onclick="processPendingItems()" title="عناصر محفوظة من الموبايل بتستنى المعالجة على السيرفر"></button>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
       <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
@@ -942,13 +942,20 @@ async function runSemanticSearch(){
 
 /* ---------- domain packs ---------- */
 async function loadPacks(){
-  if(!serverOnline) return;
+  const sel=document.getElementById("packSelect");
+  if(!serverOnline){
+    if(sel&&!sel.dataset.loaded)
+      sel.innerHTML='<option value="" disabled selected>Domain Packs — تحتاج السيرفر المحلي</option>';
+    return;
+  }
   try{
     const r=await fetch(API_BASE+"/api/packs"); const j=await r.json();
-    const sel=document.getElementById("packSelect");
     sel.innerHTML=(j.packs||[]).map(p=>
       `<option value="${esc(p.id)}" ${p.id===j.active?"selected":""} title="${esc(p.description||"")}">${esc(p.name)}</option>`).join("");
-  }catch(e){}
+    sel.dataset.loaded="1";
+  }catch(e){
+    sel.innerHTML='<option value="" disabled selected>تعذّر تحميل الـ Packs</option>';
+  }
 }
 async function onPackChange(id){
   if(!serverOnline){ toast("السيرفر غير متاح — فعّل الـ backend أولاً","err"); return; }
@@ -1620,7 +1627,9 @@ function updateAIButtons(){
   const b=document.getElementById("btnAI");
   if(b) b.textContent = aiReady()?"🧠 AI: ON":"🧠 "+aiLabel();
   const r=document.getElementById("btnReorg");
-  if(r) r.disabled=!aiReady();
+  // enabled when EITHER the browser AI is ready OR the server is online
+  // (server runs Ollama-side enrichment as a fallback engine)
+  if(r) r.disabled=!(aiReady()||serverOnline);
   // tooltip shows which model actually loaded (auto-selected, may differ
   // from default on weaker hardware)
   if(b && aiReady() && aiModelUsed) b.title="AI model: "+aiModelUsed;
@@ -1782,23 +1791,46 @@ function autoAssignSection(item){
 
 /* Re-run AI enrichment + re-section + re-sort across ALL items. */
 async function aiReorganize(){
+  // Engine 1: in-browser WebLLM (private, works offline after download)
   if(state.settings.aiEnabled && !aiReady()){
-    try{ await ensureAI(); }catch(e){ toast("فشل تحميل AI: "+(e.message||e),"err"); return; }
+    try{ await ensureAI(); }catch(e){ /* fall through to server engine */ }
   }
-  if(!aiReady()){ toast("فعّل AI Engine أولاً من شريط الأدوات","err"); return; }
-  const total=state.items.length; let n=0, changed=0;
-  for(const it of state.items){
-    n++;
-    toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+  if(aiReady()){
+    const total=state.items.length; let n=0, changed=0;
+    for(const it of state.items){
+      n++;
+      toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+      try{
+        if(await aiEnrich(it)) changed++;
+        autoAssignSection(it);
+        it.updatedAt=now();
+        saveState(); renderAll();
+      }catch(e){ /* keep deterministic state for this item */ }
+    }
+    refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
+    toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+    return;
+  }
+  // Engine 2: server-side (Ollama on the laptop) — works from any device,
+  // including phones that can't run WebLLM.
+  if(serverOnline){
+    toast("⏳ إعادة التنظيم على السيرفر…");
     try{
-      if(await aiEnrich(it)) changed++;
-      autoAssignSection(it);
-      it.updatedAt=now();
-      saveState(); renderAll();
-    }catch(e){ /* keep deterministic state for this item */ }
+      const r=await fetch(API_BASE+"/api/reorganize",{method:"POST"});
+      const j=await r.json();
+      if(!j.ok) throw new Error(j.error||"rejected");
+      const res=await pollJob(j.job_id).catch(()=>null); // may outlive poll window
+      const sr=await fetch(API_BASE+"/api/state"); const s=await sr.json();
+      if(s&&Array.isArray(s.items)){
+        state=s; state.settings=Object.assign(state.settings||{},{},s.settings||{});
+        saveState(); renderAll();
+      }
+      const n=(res&&res.enriched!=null)?res.enriched:"?";
+      toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر"+((res&&res.reason)?" ("+res.reason+")":""));
+    }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
+    return;
   }
-  refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
-  toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+  toast("فعّل AI Engine أو شغّل السيرفر المحلي أولاً","err");
 }
 
 /* ---------- Export / Import ---------- */

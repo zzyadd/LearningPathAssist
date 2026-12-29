@@ -263,3 +263,16 @@ def test_process_pending_endpoint():
             wait_job(client, jid)
         st2 = client.get("/api/state").json()
         assert not any(i.get("pendingProcess") for i in st2["items"])
+
+
+def test_reorganize_endpoint():
+    with TestClient(app) as client:
+        ingest(client, {"url": "https://example.com/x",
+                        "manual_text": "finance pnl analysis"})
+        r = client.post("/api/reorganize")
+        j = r.json()
+        assert j["ok"] and j["job_id"]
+        res = wait_job(client, j["job_id"])
+        # Ollama offline in tests → deterministic refresh still completes
+        assert res["enriched"] == 0
+        assert res["total"] >= 1
