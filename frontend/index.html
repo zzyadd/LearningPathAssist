@@ -425,9 +425,12 @@
       <div style="font-size:11px;color:var(--muted);line-height:1.6">اختر مجلد SyncthingShared على <b>كل جهاز مرة واحدة</b> — بعدها أي تعديل يتحفظ تلقائياً كملف <code>checklist_vault_data.json</code> وينتقل بين أجهزتك عبر Syncthing. لا يحتاج إنترنت ولا سيرفر.</div>
       <hr class="sep">
       <div style="font-size:13px;font-weight:700">GitHub Gist Sync (بديل سحابي)</div>
-      <div class="field"><label>GitHub Personal Access Token (يُحفظ محلياً فقط — صلاحية gist)</label><input id="gistToken" type="password" dir="ltr" style="text-align:left" placeholder="ghp_..."></div>
+      <div class="field"><label>GitHub Personal Access Token (صلاحية gist فقط)</label><input id="gistToken" type="password" dir="ltr" style="text-align:left" placeholder="ghp_..."></div>
       <div class="field"><label>Gist ID (اتركه فارغاً لإنشاء gist جديد عند أول Push)</label><input id="gistId" dir="ltr" style="text-align:left" placeholder="abcdef1234567890"></div>
-      <div style="font-size:11px;color:var(--muted)">أنشئ Token من GitHub → Settings → Developer settings → Personal access tokens (classic) مع صلاحية <code>gist</code>.</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">
+        <input type="checkbox" id="keepToken" style="width:auto"> حفظ التوكن في المتصفح (غير مُنصح — يُستخدم فقط عند الحاجة ويُمسح بإغلاق التبويب إن لم تُختر)
+      </label>
+      <div style="font-size:11px;color:var(--muted)">أنشئ Token من GitHub → Settings → Developer settings → Personal access tokens (classic) مع صلاحية <code>gist</code> فقط — أضيق صلاحية ممكنة.</div>
       <div style="display:flex;gap:8px">
         <button class="btn primary" onclick="gistPush()">☁️ Push to Gist</button>
         <button class="btn" onclick="gistPull()">⬇ Pull from Gist</button>
@@ -539,7 +542,7 @@ async function pollJob(jobId){
       const r=await fetch(API_BASE+"/api/jobs/"+jobId);
       const j=await r.json();
       if(j.status==="done") return j.result;
-      if(j.status==="error") throw new Error(j.error||"job failed");
+      if(j.status==="error"||j.status==="failed") throw new Error(j.error||("job "+j.status));
     }catch(e){ if(e.message&&e.message!=="job failed"){} else throw e; }
   }
   throw new Error("job timeout");
@@ -606,6 +609,7 @@ function loadState(){
   }catch(e){ state = seedState(); saveState(); }
 }
 function saveState(){
+  state.updatedAt=new Date().toISOString(); // conflict-detection timestamp
   localStorage.setItem(LS_KEY, JSON.stringify(state));
   scheduleFolderSave(); // auto-write into the linked Syncthing folder (if any)
   apiSave();            // push to FastAPI/SQLite backend if online
@@ -968,7 +972,11 @@ function renderItem(it){
           <span class="badge st">${esc(it.status)}</span>
           ${it.confidence?`<span class="badge ${it.confidence==='high'?'eff':'prio'}" title="ثقة الاستخراج">🎯 ${it.confidence==='high'?'HIGH':'LOW'}</span>`:""}
           <span class="badge eff">⏱ ${esc(it.effort)}</span>
-          ${(it.tags||[]).map(t=>`<span class="badge clickable tag-pill" style="cursor:pointer" onclick="toggleTagFilter('${esc(t)}')">#${esc(t)}</span>`).join("")}
+          ${(it.tags||[]).map(t=>{
+            const ev=(it.tagEvidence&&it.tagEvidence[t])||[];
+            const why=ev.length?(" — ليه: "+ev.join("، ")):"";
+            return `<span class="badge clickable tag-pill" style="cursor:pointer" title="${esc(t)}${esc(why)}" onclick="toggleTagFilter('${esc(t)}')">#${esc(t)}</span>`;
+          }).join("")}
         </div>
         <div class="item-progress">
           <div class="mini-bar"><div style="width:${p.pct}%"></div></div>
@@ -1815,6 +1823,12 @@ async function pullFromFolder(){
     const f  = await fh.getFile();
     const data = JSON.parse(await f.text());
     if(!data || !data.sections || !data.items) return false;
+    // ---- conflict detection: newer updatedAt wins (single-writer-per-device) ----
+    const fileTs=data.updatedAt||"", localTs=(state&&state.updatedAt)||"";
+    if(fileTs && localTs && fileTs < localTs){
+      await saveToFolder(true);   // local is newer → rewrite the file
+      return false;
+    }
     const gT=state.settings?state.settings.gistToken:"";
     const gI=state.settings?state.settings.gistId:"";
     state = data; state.version = VERSION;
@@ -1844,6 +1858,7 @@ function updateFSStatus(){
 /* ---------- GitHub Gist sync ---------- */
 function openSyncModal(){
   document.getElementById("gistToken").value=state.settings.gistToken||"";
+  document.getElementById("keepToken").checked = !!(state.settings.gistToken||"");
   document.getElementById("gistId").value=state.settings.gistId||"";
   document.getElementById("lastSync").textContent=state.settings.lastSyncedAt?new Date(state.settings.lastSyncedAt).toLocaleString():"—";
   updateFSStatus();
@@ -1853,7 +1868,9 @@ async function gistPush(){
   const token=document.getElementById("gistToken").value.trim();
   const gistId=document.getElementById("gistId").value.trim();
   if(!token){toast("أدخل GitHub Token","err");return;}
-  state.settings.gistToken=token; state.settings.gistId=gistId;
+  const keep=document.getElementById("keepToken").checked;
+  // Token is used for this call only unless the user explicitly opts to store it.
+  state.settings.gistToken=keep?token:""; state.settings.gistId=gistId;
   const payload={files:{"checklist_vault_data.json":{content:JSON.stringify(state)}}};
   try{
     let res;
@@ -1865,6 +1882,7 @@ async function gistPush(){
     if(!res.ok)throw new Error(await res.text());
     const data=await res.json();
     state.settings.gistId=data.id; state.settings.lastSyncedAt=now();
+    if(!keep) document.getElementById("gistToken").value=""; // don't keep PAT in DOM
     saveState();
     document.getElementById("gistId").value=data.id;
     document.getElementById("lastSync").textContent=new Date(state.settings.lastSyncedAt).toLocaleString();
@@ -1883,11 +1901,15 @@ async function gistPull(){
     if(!f||!f.content)throw new Error("no data file");
     const parsed=JSON.parse(f.content);
     if(!parsed.sections||!parsed.items)throw new Error("bad schema");
-    state=parsed; state.version=VERSION;
-    state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},state.settings||{});
-    state.settings.gistToken=token; state.settings.gistId=gistId; state.settings.lastSyncedAt=now();
-    saveState(); renderAll(); closeModal("mSync");
-    toast("⬇ تم السحب من Gist");
+    const keep=document.getElementById("keepToken").checked;
+    // Gist is a snapshot — confirm before it overwrites newer local state.
+    askConfirm("استيراد من Gist؟","سيتم استبدال البيانات الحالية بمحتوى الـ Gist.",null,()=>{
+      state=parsed; state.version=VERSION;
+      state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",llmEnabled:true},state.settings||{});
+      state.settings.gistToken=keep?token:""; state.settings.gistId=gistId; state.settings.lastSyncedAt=now();
+      saveState(); renderAll(); closeModal("mSync");
+      toast("⬇ تم السحب من Gist");
+    });
   }catch(e){toast("فشل السحب: "+(e.message||e),"err");}
 }
 

@@ -13,7 +13,7 @@ import os
 import re
 
 from . import extractors, router
-from .db import create_job, db, get_job, set_job
+from .db import create_job, db, fail_job, get_job, set_job
 from .models import detect_platform_type, now_iso
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(
@@ -50,7 +50,7 @@ async def _worker():
         try:
             await asyncio.to_thread(_process_claimed, jid)
         except Exception as e:
-            set_job(jid, "error", error=str(e))
+            fail_job(jid, str(e))
 
 
 def _process_claimed(jid):
@@ -113,7 +113,7 @@ def _process_claimed(jid):
         router.persist_ingest(result)
         set_job(jid, "done", result=result)
     except Exception as e:
-        set_job(jid, "error", error=str(e))
+        fail_job(jid, str(e))
 
 
 def start_worker():

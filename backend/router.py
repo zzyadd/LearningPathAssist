@@ -8,7 +8,7 @@ from .db import get_state
 from .models import (CATEGORIES, EFFORTS, STATUSES, TYPES, auto_tags,
                      detect_platform_type, extract_urls, normalize_url,
                      now_iso, refresh_priority, suggest_category,
-                     suggest_section, title_case, uid)
+                     suggest_section, tag_evidence, title_case, uid)
 
 VALID_SUBTYPES = {"Lesson", "Video", "Extracted Link", "File", "Task",
                   "PDF", "MD", "TXT"}
@@ -120,6 +120,7 @@ def ingest_payload(payload, insp: extractors.InspectResult,
     corpus = " ".join([title, url_or_path, manual_text, notes,
                        insp.description or "", insp.extra_text or ""])
     tags = auto_tags(corpus)
+    tag_ev = tag_evidence(corpus)   # explainability: which keywords matched
     cat = suggest_category(tags)
     if cat == "General" and platform == "Local PC":
         cat = "Business Domain"
@@ -148,6 +149,7 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         "rawPostText": manual_text,
         "checklist": checklist,
         "confidence": insp.confidence if insp.confidence in ("high", "low") else "low",
+        "tagEvidence": tag_ev,
         "createdAt": now_iso(),
         "updatedAt": now_iso(),
     }
@@ -157,7 +159,10 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         try:
             res = llm.llm_enrich(item, extra_context=insp.extra_text)
             if res:
+                llm_tags = set(res.get("tags") or [])
                 llm.apply_llm_result(item, res)
+                for t in llm_tags:   # mark LLM-sourced tags in evidence
+                    item["tagEvidence"].setdefault(t, []).append("llm")
         except Exception:
             pass
 

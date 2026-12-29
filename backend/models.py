@@ -111,6 +111,17 @@ def auto_tags(text):
     t = " " + (text or "").lower() + " "
     return [tag for tag, keys in TAG_DICT.items() if any(k in t for k in keys)]
 
+def tag_evidence(text):
+    """Explainability: which keywords matched each tag.
+    Returns {tag: [matched_keywords]} — shown in UI as tag tooltips."""
+    t = " " + (text or "").lower() + " "
+    ev = {}
+    for tag, keys in TAG_DICT.items():
+        hits = [k for k in keys if k in t]
+        if hits:
+            ev[tag] = hits[:4]
+    return ev
+
 def level_for(s):
     return ("P1 Critical" if s >= 80 else "P2 High" if s >= 60 else
             "P3 Medium" if s >= 35 else "P4 Low")

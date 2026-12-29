@@ -20,12 +20,15 @@ from . import db, extractors, llm, router, workers
 from .db import get_state, save_state, default_settings
 from .models import (EFFORTS, STATUSES, GistReq, IngestReq, StateReq,
                      compute_priority, level_for, now_iso, refresh_priority,
-                     suggest_section, uid)
+                     suggest_section, tag_evidence, uid)
 
 app = FastAPI(title="AutoChecklist Engine", version="2.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],          # local-first tool
+    # Localhost-only CORS: the PAT in localStorage/settings is only exposed to
+    # pages served from this machine. Non-browser clients send no Origin
+    # header and are unaffected.
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -144,16 +147,28 @@ def api_ingest_folder(payload: dict):
     return {"ok": True, "job_id": jid}
 
 
+@app.get("/api/jobs")
+def api_jobs(limit: int = 20):
+    """Recent jobs — lets the UI show queued/running/failed/retry states."""
+    with db.db() as c:
+        rows = c.execute(
+            "SELECT id,status,kind,error,attempts,created_at,updated_at "
+            "FROM jobs ORDER BY created_at DESC LIMIT ?", (min(limit, 100),)
+        ).fetchall()
+    return {"ok": True, "jobs": [dict(r) for r in rows]}
+
+
 @app.get("/api/jobs/{job_id}")
 def api_job(job_id: str):
     job = db.get_job(job_id)
     if not job:
         return JSONResponse({"ok": False, "error": "job not found"},
                             status_code=404)
-    out = {"ok": True, "job_id": job["id"], "status": job["status"]}
+    out = {"ok": True, "job_id": job["id"], "status": job["status"],
+           "attempts": job.get("attempts", 0)}
     if job["status"] == "done":
         out["result"] = job["result"]
-    elif job["status"] == "error":
+    elif job["status"] in ("error", "failed"):
         out["error"] = job["error"]
     return out
 
@@ -170,6 +185,10 @@ def api_resort():
         return {"ok": False, "error": "no state"}
     for it in state.get("items", []):
         refresh_priority(it)
+        corpus = " ".join([it.get("title", ""), it.get("urlOrPath", ""),
+                           it.get("notes", ""), it.get("rawPostText", ""),
+                           " ".join(it.get("tags") or [])])
+        it["tagEvidence"] = tag_evidence(corpus)
         sec_id, _name = suggest_section(state, it)
         if sec_id:
             it["sectionId"] = sec_id

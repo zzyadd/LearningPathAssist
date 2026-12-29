@@ -30,8 +30,12 @@ def init_db():
         c.execute("""CREATE TABLE IF NOT EXISTS jobs
                      (id TEXT PRIMARY KEY, status TEXT NOT NULL,
                       kind TEXT NOT NULL, payload TEXT NOT NULL,
-                      result TEXT, error TEXT,
+                      result TEXT, error TEXT, attempts INTEGER DEFAULT 0,
                       created_at TEXT, updated_at TEXT)""")
+        # migrate older DBs that lack the attempts column
+        cols = [r["name"] for r in c.execute("PRAGMA table_info(jobs)").fetchall()]
+        if "attempts" not in cols:
+            c.execute("ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0")
     if get_state() is None:
         save_state({"version": "1.0", "settings": default_settings(),
                     "sections": [], "items": [], "watchlist": []})
@@ -45,6 +49,10 @@ def get_state():
 
 
 def save_state(state):
+    # updatedAt is the conflict-detection timestamp for multi-writer sync
+    # (SQLite is the source of truth when the backend is online).
+    from .models import now_iso
+    state["updatedAt"] = now_iso()
     with db() as c:
         c.execute("INSERT OR REPLACE INTO app_state (key,value) VALUES ('main',?)",
                   (json.dumps(state, ensure_ascii=False),))
@@ -82,3 +90,17 @@ def set_job(jid, status, result=None, error=None):
                   (status,
                    json.dumps(result, ensure_ascii=False) if result is not None else None,
                    error, now_iso(), jid))
+
+
+def fail_job(jid, error):
+    """Record a job failure with ONE automatic retry, then mark 'failed'.
+    Prevents a poison job from looping forever while giving transient
+    network/OCR hiccups a second chance."""
+    from .models import now_iso
+    with db() as c:
+        row = c.execute("SELECT attempts FROM jobs WHERE id=?", (jid,)).fetchone()
+        attempts = (row["attempts"] if row else 0) + 1
+        status = "queued" if attempts < 2 else "failed"
+        c.execute("""UPDATE jobs SET status=?, error=?, attempts=?, updated_at=?
+                     WHERE id=?""",
+                  (status, error, attempts, now_iso(), jid))
