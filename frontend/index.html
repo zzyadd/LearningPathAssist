@@ -568,8 +568,13 @@ async function pollJob(jobId){
       const r=await fetch(API_BASE+"/api/jobs/"+jobId);
       const j=await r.json();
       if(j.status==="done") return j.result;
-      if(j.status==="error"||j.status==="failed") throw new Error(j.error||("job "+j.status));
-    }catch(e){ if(e.message&&e.message!=="job failed"){} else throw e; }
+      if(j.status==="error"||j.status==="failed")
+        throw new Error("__jobfail__"+(j.error||("job "+j.status)));
+    }catch(e){
+      // Job-level failure → abort immediately. Network hiccups → keep polling.
+      if(e.message&&e.message.startsWith("__jobfail__"))
+        throw new Error(e.message.slice(11));
+    }
   }
   throw new Error("job timeout");
 }

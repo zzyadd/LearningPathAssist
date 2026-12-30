@@ -12,6 +12,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 
 import httpx
+import sys
 from bs4 import BeautifulSoup
 
 from .models import extract_urls, uid, normalize_url
@@ -107,8 +108,8 @@ def inspect_github(url):
 # YouTube
 # ---------------------------------------------------------------------------
 def _ytdlp_json(url, extra=None):
-    cmd = ["yt-dlp", "-J", "--flat-playlist", "--playlist-end", "60",
-           "--no-warnings"] + (extra or []) + [url]
+    cmd = [sys.executable, "-m", "yt_dlp", "-J", "--flat-playlist",
+           "--playlist-end", "60", "--no-warnings"] + (extra or []) + [url]
     proc = subprocess.run(cmd, capture_output=True, text=True,
                           timeout=YTDLP_TIMEOUT)
     if proc.returncode == 0 and proc.stdout.strip():
@@ -120,7 +121,8 @@ def _youtube_captions(url, workdir):
     out_tmpl = os.path.join(workdir, "subs")
     try:
         subprocess.run(
-            ["yt-dlp", "--write-auto-subs", "--write-subs",
+            [sys.executable, "-m", "yt_dlp", "--write-auto-subs",
+             "--write-subs",
              "--sub-langs", "en.*,ar.*,en", "--sub-format", "vtt",
              "--skip-download", "-o", out_tmpl, url],
             capture_output=True, text=True, timeout=YTDLP_TIMEOUT)
