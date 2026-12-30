@@ -245,7 +245,6 @@
       <button class="btn" onclick="openSyncModal()">⇅ Multi-Device Sync</button>
       <button class="btn" id="btnAI" onclick="toggleAI()">🧠 AI Engine</button>
       <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
-      <select class="btn" id="packSelect" onchange="onPackChange(this.value)" title="Domain Pack — كلمات جاهزة بتقوّي وسوم وسكور تصنيف معينة (Supply Chain / Finance / AI…)"><option value="" disabled selected>…</option></select>
       <button class="btn hidden" id="btnPending" onclick="processPendingItems()" title="عناصر محفوظة من الموبايل بتستنى المعالجة على السيرفر"></button>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
       <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
@@ -2488,7 +2487,6 @@ function resetSeed(){
     renderAll();
   }
   updateAIButtons();
-  loadPacks();
   if(serverOnline) processPendingItems();  // laptop picks up mobile captures
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
@@ -2521,7 +2519,7 @@ function resetSeed(){
     if(serverOnline) return;
     const on=await checkServer();
     if(!on) return;
-    serverOnline=true; renderHeader(); loadPacks();
+    serverOnline=true; renderHeader();
     if(state.items.some(i=>i.pendingProcess)){
       saveState();              // push local (incl. pending) state to SQLite
       processPendingItems();    // laptop runs the heavy workflow for mobile

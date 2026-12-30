@@ -196,6 +196,7 @@ def _process_claimed(jid):
             groups = llm.llm_plan_sections(items)
             if groups:
                 secs = state.setdefault("sections", [])
+                planned = []   # (sec, [group tags]) in planner order
                 for g in groups:
                     gtags = [t.lower() for t in g["tags"]]
                     sec = next((s for s in secs
@@ -206,11 +207,28 @@ def _process_claimed(jid):
                         sec = {"id": uid("sec"), "title": g["name"], "desc": "",
                                "collapsed": False, "order": max_order + 1}
                         secs.append(sec)
-                    for it in items:
-                        itags = [t.lower() for t in (it.get("tags") or [])]
-                        if any(t in itags for t in gtags):
-                            it["sectionId"] = sec["id"]
-                            it["updatedAt"] = now_iso()
+                    planned.append((sec, gtags, g["name"]))
+                # Remap EVERY item to its best-matching planned section —
+                # full restructuring, not just tag-membership. Score =
+                # shared tags, tie-broken by title/name token overlap.
+                import re as _re
+                for it in items:
+                    itags = set(t.lower() for t in (it.get("tags") or []))
+                    itext = set(_re.findall(r"[a-zA-Z\u0600-\u06FF]{3,}",
+                                            (it.get("title","") + " " +
+                                             " ".join(it.get("tags") or [])).lower()))
+                    best_sec, best_sc = None, -1
+                    for sec, gtags, gname in planned:
+                        sc = len(itags & set(gtags)) * 10
+                        gtext = set(_re.findall(r"[a-zA-Z\u0600-\u06FF]{3,}",
+                                                (gname + " " + " ".join(gtags)).lower()))
+                        sc += len(itext & gtext)
+                        if sc > best_sc:
+                            best_sc, best_sec = sc, sec
+                    if best_sec is not None and best_sc > 0 and \
+                            it.get("sectionId") != best_sec["id"]:
+                        it["sectionId"] = best_sec["id"]
+                        it["updatedAt"] = now_iso()
                 save_state(state)
             save_state(state)
             set_job(jid, "done",
