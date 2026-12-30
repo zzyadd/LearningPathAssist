@@ -42,13 +42,15 @@
   .progress-meta .pct{color:var(--accent);font-weight:600}
   .progress-bar{height:10px;background:var(--border);border-radius:99px;overflow:hidden}
   .progress-bar>div{height:100%;background:linear-gradient(90deg,#1f6feb,var(--success));border-radius:99px;transition:width .4s ease}
-  /* Cards matrix — KPI chips + system cards flow into ONE 6-col grid (display:contents
-     makes the two row wrappers transparent so all .kpi items share the same tracks) */
-  .cards-matrix{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px;align-items:start}
+  /* Cards matrix — KPI chips + system cards flow into ONE grid (display:contents
+     makes the two row wrappers transparent so all .kpi items share the same tracks).
+     Column width is flexible: --cardw is driven by the drag handle below. */
+  .cards-matrix{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cardw,170px),1fr));gap:4px;margin-top:8px;align-items:start}
   .cards-matrix .kpi-row,.cards-matrix .sys-grid{display:contents}
   .cards-matrix .sys-grid .kpi{height:auto}
-  @media(max-width:1100px){.cards-matrix{grid-template-columns:repeat(3,1fr)}}
-  @media(max-width:640px){.cards-matrix{grid-template-columns:repeat(2,1fr)}}
+  #cardsSizer{height:8px;cursor:col-resize;display:flex;align-items:center;justify-content:center;flex:none}
+  #cardsSizer::after{content:"";width:44px;height:3px;border-radius:2px;background:var(--border);transition:background .15s}
+  #cardsSizer:hover::after,#cardsSizer.drag::after{background:var(--accent,#58a6ff)}
   .kpi-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:4px;margin-top:8px}
   .kpi{background:var(--tag-bg);border:1px solid var(--border);border-radius:8px;padding:3px 10px;font-size:11px;color:var(--muted)}
   .kpi b{color:var(--text);font-size:13px;margin-inline-start:4px}
@@ -263,10 +265,11 @@
           <span class="pct" id="progPct">0%</span>
         </div>
         <div class="progress-bar"><div id="progBar" style="width:0%"></div></div>
-        <div class="cards-matrix">
+        <div class="cards-matrix" id="cardsMatrix">
           <div class="kpi-row" id="kpiRow"></div>
           <div class="kpi-row sys-grid" id="sysRow"></div>
         </div>
+        <div id="cardsSizer" title="اسحب يمين/شمال لتكبير أو تصغير الكروت"></div>
       </div>
       <button class="btn sm" id="btnHeadToggle" onclick="toggleHeaderCompact()" title="طي / توسيع الهيدر — يستعيد مساحة للـ items">▾</button>
     </div>
@@ -1136,6 +1139,29 @@ function initHeadSizer(){
     const h=parseInt(localStorage.getItem("lpa_headH")||"0");
     if(h>0){ hd.classList.add("sized"); hd.style.height=h+"px"; hd.style.maxHeight=h+"px"; }
   }catch(_){}
+}
+/* Cards matrix sizer — drag left/right to change column width (card size).
+   Persisted per device; grid reflows automatically via auto-fill minmax. */
+function initCardsSizer(){
+  const sz=document.getElementById("cardsSizer"), mx=document.getElementById("cardsMatrix");
+  if(!sz||!mx) return;
+  const apply=w=>mx.style.setProperty("--cardw",w+"px");
+  let sx=0,sw=0,active=false;
+  const curW=()=>{const v=parseInt(localStorage.getItem("lpa_cardw")||"0");return v>0?v:170;};
+  sz.addEventListener("pointerdown",e=>{
+    active=true; sx=e.clientX; sw=curW();
+    sz.classList.add("drag"); sz.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  sz.addEventListener("pointermove",e=>{
+    if(!active) return;
+    const w=Math.max(110,Math.min(340,sw+(e.clientX-sx)));
+    apply(w);
+    try{ localStorage.setItem("lpa_cardw",String(Math.round(w))); }catch(_){}
+  });
+  const end=()=>{active=false;sz.classList.remove("drag");};
+  sz.addEventListener("pointerup",end); sz.addEventListener("pointercancel",end);
+  const saved=parseInt(localStorage.getItem("lpa_cardw")||"0");
+  if(saved>0) apply(saved);
 }
 function toggleFilters(){
   const fb=document.querySelector(".filter-bar");
@@ -3232,6 +3258,7 @@ function resetSeed(){
   refreshSysStats(); setInterval(refreshSysStats,3000);  // live resource cards
   setInterval(checkAIIdle,60000);  // auto-release WebLLM VRAM after 10min idle
   initHeadSizer();  // draggable header resize handle
+  initCardsSizer(); // draggable card-size handle (left/right)
   // Auto-collapse header on scroll-down (like YouTube) — independent of the
   // manual ▾ toggle; scrolling back to top restores it.
   let _lastScrollY=0;
