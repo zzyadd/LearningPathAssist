@@ -69,6 +69,15 @@ def _merge(file_state, state):
         state["watchlist"] = list(wl.values())
         changed = True
 
+    cr = {c.get("id"): c for c in state.get("creators", []) if c.get("id")}
+    n_cr = len(cr)
+    for c in file_state.get("creators", []):
+        if c.get("id") and c["id"] not in cr:
+            cr[c["id"]] = c
+    if len(cr) != n_cr:
+        state["creators"] = list(cr.values())
+        changed = True
+
     return changed, pending_ids
 
 

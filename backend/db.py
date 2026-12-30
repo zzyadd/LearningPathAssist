@@ -38,7 +38,8 @@ def init_db():
             c.execute("ALTER TABLE jobs ADD COLUMN attempts INTEGER DEFAULT 0")
     if get_state() is None:
         save_state({"version": "1.0", "settings": default_settings(),
-                    "sections": [], "items": [], "watchlist": []})
+                    "sections": [], "items": [], "watchlist": [],
+                    "creators": []})
 
 
 def get_state():

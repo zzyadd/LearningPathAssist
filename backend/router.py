@@ -7,7 +7,8 @@ import urllib.parse
 from . import extractors, llm
 from .db import get_state
 from .models import (CATEGORIES, EFFORTS, STATUSES, TYPES, auto_tags,
-                     detect_platform_type, extract_urls, normalize_url,
+                     detect_platform_type, extract_urls, fill_item_meta,
+                     match_creator, normalize_url,
                      now_iso, refresh_priority, suggest_category,
                      suggest_section, tag_evidence, title_case, uid)
 
@@ -190,6 +191,9 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         "checklist": checklist,
         "checklistAuto": True,   # auto-generated → safe to rebuild on reprocess
         "confidence": insp.confidence if insp.confidence in ("high", "low") else "low",
+        "provider": (insp.provider or "")[:80],
+        "level": "", "subject": "", "frameworks": [], "tools": [],
+        "creatorId": "",
         "tagEvidence": tag_ev,
         "createdAt": now_iso(),
         "updatedAt": now_iso(),
@@ -208,6 +212,13 @@ def ingest_payload(payload, insp: extractors.InspectResult,
             pass
 
     item["links"] = _build_links(platform, item, insp)
+
+    # ---- rich metadata: deterministic backfill + trusted-creator match ----
+    fill_item_meta(item)
+    creator = match_creator(state, item)
+    if creator:
+        item["creatorId"] = creator["id"]
+
     refresh_priority(item)
 
     # ---- dedupe ----

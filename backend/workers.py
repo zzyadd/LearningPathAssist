@@ -14,7 +14,8 @@ import re
 
 from . import extractors, llm, router
 from .db import create_job, db, fail_job, get_job, set_job
-from .models import (detect_platform_type, now_iso, refresh_priority,
+from .models import (detect_platform_type, fill_item_meta, match_creator,
+                     now_iso, refresh_priority,
                      suggest_section, tag_evidence, uid)
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(
@@ -160,6 +161,9 @@ def _process_claimed(jid):
                                        " ".join(it.get("tags") or []),
                                        it.get("category","")])
                     it["tagEvidence"] = tag_evidence(corpus)
+                    fill_item_meta(it)
+                    cr = match_creator(state, it)
+                    it["creatorId"] = cr["id"] if cr else ""
                     refresh_priority(it)
                     sid, _ = suggest_section(state, it)
                     if sid: it["sectionId"] = sid
@@ -184,6 +188,9 @@ def _process_claimed(jid):
                                            " ".join(it.get("tags") or []),
                                            it.get("category","")])
                         it["tagEvidence"] = tag_evidence(corpus)
+                        fill_item_meta(it)
+                        cr = match_creator(state, it)
+                        it["creatorId"] = cr["id"] if cr else ""
                         sid, _ = suggest_section(state, it)
                         if sid: it["sectionId"] = sid
                         refresh_priority(it)

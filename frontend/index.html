@@ -255,6 +255,7 @@
 <div class="tabs">
   <button class="tab active" data-view="roadmap" onclick="switchTab('roadmap')">🗺️ Active Roadmap <span class="count" id="tabRoadmapCount">0</span></button>
   <button class="tab" data-view="watchlist" onclick="switchTab('watchlist')">🔭 Future Research & Data Collection <span class="count" id="tabWlCount">0</span></button>
+  <button class="tab" data-view="favorites" onclick="switchTab('favorites')">⭐ Favorites <span class="count" id="tabFavCount">0</span></button>
 </div>
 
 <main>
@@ -299,6 +300,15 @@
       <button class="btn primary" onclick="openAddWatchlist()">+ Add Watchlist Topic</button>
     </div>
     <div class="wl-grid" id="wlGrid"></div>
+  </section>
+
+  <!-- ============ TAB 3: FAVORITES ============ -->
+  <section id="view-favorites" class="view">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+      <div style="color:var(--muted);font-size:13px">مصادر موثوقة — يوتيوب channels / حسابات سوشيال / مواقع. أي مورد جاي منهم بيتعلّم ⭐ وبيتاخد <b>+10 أولوية</b> أوتوماتيك. أضفهم من زرار ✨ Trusted Creators.</div>
+      <button class="btn primary" onclick="openCreatorsModal()">✨ Trusted Creators</button>
+    </div>
+    <div id="favGrid"></div>
   </section>
 </main>
 
@@ -484,6 +494,33 @@
     <div class="modal-foot">
       <button class="btn" onclick="closeModal('mWatchlist')">إلغاء</button>
       <button class="btn primary" onclick="submitWatchlist()">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ TRUSTED CREATORS MODAL ============ -->
+<div class="modal-overlay" id="mCreators">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-head"><h2>✨ Trusted Creators — مصادر موثوقة</h2><button class="modal-close" onclick="closeModal('mCreators')">✕</button></div>
+    <div class="modal-body">
+      <div style="font-size:12.5px;color:var(--muted);line-height:1.7">
+        أضف قنوات/أشخاص/مواقع بتثق في محتواهم. حط <b>أي</b> لينكاتهم (يوتيوب channel، حساب X/LinkedIn/Insta، موقع شخصي) — النظام بيطابق نفس الشخص/المؤسسة من أي لينك، وأي مورد جاي منهم بيتعلّم ⭐ وبيتاخد <b>+10 أولوية</b> في الترتيب.
+      </div>
+      <div id="creatorsList"></div>
+      <div style="border-top:1px solid var(--border);padding-top:14px">
+        <div class="form-grid">
+          <div class="field"><label>الاسم / القناة *</label><input id="crName" placeholder="مثال: Tech With Tim"></div>
+          <div class="field"><label>ملاحظة (اختياري)</label><input id="crNote" placeholder="متخصص في…"></div>
+          <div class="field full"><label>YouTube Channel</label><input id="crYoutube" placeholder="https://youtube.com/@channel"></div>
+          <div class="field"><label>Website</label><input id="crWeb" placeholder="https://..."></div>
+          <div class="field"><label>X / Twitter</label><input id="crX" placeholder="https://x.com/..."></div>
+          <div class="field"><label>LinkedIn</label><input id="crLinkedin" placeholder="https://linkedin.com/in/..."></div>
+        </div>
+        <button class="btn primary" style="margin-top:10px" onclick="saveCreator()">+ إضافة مصدر موثوق</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal('mCreators')">إغلاق</button>
     </div>
   </div>
 </div>
@@ -681,7 +718,7 @@ function defaultState(){
   return {
     version: VERSION,
     settings:{ gistToken:"", gistId:"", autoTagEnabled:true, lastSyncedAt:null, aiEnabled:false, aiModel:"", syncFolderPath:"" },
-    sections:[], items:[], watchlist:[]
+    sections:[], items:[], watchlist:[], creators:[]
   };
 }
 
@@ -692,6 +729,7 @@ function loadState(){
     const s = JSON.parse(raw);
     if(!s.sections || !s.items || !s.watchlist){ state = seedState(); saveState(); return; }
     s.settings = Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""}, s.settings||{});
+    if(!Array.isArray(s.creators)) s.creators=[];
     state = s;
   }catch(e){ state = seedState(); saveState(); }
 }
@@ -737,6 +775,7 @@ function seedState(){
     {id:"wl_1",topic:"Maritime Logistics & Port Analytics KPIs",domainTags:["Supply Chain","Analytics"],hypothesisOrQuestion:"ما هي أهم مؤشرات الأداء في موانئ الحاويات وكيف تُقاس رقمياً؟",targetSources:"Reports, port authority dashboards, academic papers",priority:"P1",status:"Researching",notes:"",createdAt:now()},
     {id:"wl_2",topic:"Local LLM / GraphRAG Benchmarks for BI Assistants",domainTags:["AI","Data Engineering"],hypothesisOrQuestion:"أي نموذج محلي + GraphRAG يعطي أفضل إجابات على بيانات مستودع مؤسسي؟",targetSources:"HuggingFace leaderboards, local LLM benchmarks",priority:"P2",status:"Idea",notes:"",createdAt:now()}
   ];
+  s.creators = [];
   return s;
 }
 function mkSeed(sec,title,url,platform,type,cat,tags,status,effort,boost,notes,lines,doneFlags){
@@ -917,9 +956,11 @@ function globalProgress(){
 function esc(s){ return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
 function renderAll(){
-  renderHeader(); renderFilters(); renderSections(); renderWatchlist();
+  renderHeader(); renderFilters(); renderSections(); renderWatchlist(); renderFavorites();
   document.getElementById("tabRoadmapCount").textContent = state.items.length;
   document.getElementById("tabWlCount").textContent = state.watchlist.length;
+  document.getElementById("tabFavCount").textContent =
+    state.items.filter(i=>i.creatorId).length;
 }
 
 function renderHeader(){
@@ -992,6 +1033,7 @@ function switchTab(v){
   document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.view===v));
   document.getElementById("view-roadmap").classList.toggle("active",v==="roadmap");
   document.getElementById("view-watchlist").classList.toggle("active",v==="watchlist");
+  document.getElementById("view-favorites").classList.toggle("active",v==="favorites");
 }
 
 /* ---------- semantic search (server-side, free/local) ---------- */
@@ -1178,6 +1220,11 @@ function renderItem(it){
           <span class="badge st">${esc(it.status)}</span>
           ${it.confidence?`<span class="badge ${it.confidence==='high'?'eff':'prio'}" title="ثقة الاستخراج">🎯 ${it.confidence==='high'?'HIGH':'LOW'}</span>`:""}
           ${it.pendingProcess?`<span class="badge prio" title="اتحفظ من جهاز ضعيف (موبايل) — هيترن الـ workflow الكامل على السيرفر أول ما يتصل">⏳ Pending — queued for laptop processing</span>`:""}
+          ${it.creatorId?`<span class="badge eff" title="مصدر موثوق — ${esc(creatorName(it.creatorId))}">⭐ ${esc(creatorName(it.creatorId))}</span>`:""}
+          ${it.level?`<span class="badge type" title="مستوى المحتوى">${{beginner:"🟢 Beginner",intermediate:"🔵 Intermediate",advanced:"🟠 Advanced",expert:"🔴 Expert"}[it.level]||esc(it.level)}</span>`:""}
+          ${it.provider?`<span class="badge st" title="الجهة/القناة/الموقع">👤 ${esc(it.provider)}</span>`:""}
+          ${(it.frameworks||[]).map(f=>`<span class="badge plat" title="Framework">⚙ ${esc(f)}</span>`).join("")}
+          ${(it.tools||[]).map(t=>`<span class="badge type" title="Tool">🛠 ${esc(t)}</span>`).join("")}
           <span class="badge eff">⏱ ${esc(it.effort)}</span>
           ${(it.tags||[]).map(t=>{
             const ev=(it.tagEvidence&&it.tagEvidence[t])||[];
@@ -1667,6 +1714,99 @@ function renderWatchlist(){
         </div>
       </div>
     </div>`).join("");
+}
+/* ---------------- Trusted Creators & Favorites ---------------- */
+function creatorName(cid){
+  const c=(state.creators||[]).find(x=>x.id===cid);
+  return c?c.name:"";
+}
+function creatorItemCount(cid){
+  return state.items.filter(i=>i.creatorId===cid).length;
+}
+function openCreatorsModal(){ renderCreatorsList(); openModal("mCreators"); }
+function renderCreatorsList(){
+  const box=document.getElementById("creatorsList");
+  const list=state.creators||[];
+  if(!list.length){
+    box.innerHTML=`<div class="empty-state" style="padding:16px">لا توجد مصادر موثوقة بعد — أضف أول واحد من الفورم تحت.</div>`;
+    return;
+  }
+  box.innerHTML=list.map(c=>{
+    const urls=Object.entries(c.urls||{}).filter(([k,v])=>v)
+      .map(([k,v])=>`<a class="btn sm" href="${esc(v)}" target="_blank" rel="noopener">${esc(k)}</a>`).join("");
+    return `<div class="wl-card" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div>
+          <div style="font-weight:700;font-size:14px">⭐ ${esc(c.name)}</div>
+          ${c.note?`<div style="font-size:12px;color:var(--muted);margin-top:2px">${esc(c.note)}</div>`:""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${urls}</div>
+        </div>
+        <div style="text-align:left">
+          <span class="badge eff">${creatorItemCount(c.id)} مورد</span>
+          <button class="btn sm danger" onclick="deleteCreator('${c.id}')" title="حذف المصدر الموثوق">🗑</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+function saveCreator(){
+  const name=(document.getElementById("crName").value||"").trim();
+  if(!name){ toast("اكتب اسم المصدر أولاً","err"); return; }
+  const urls={};
+  [["youtube","crYoutube"],["website","crWeb"],["x","crX"],["linkedin","crLinkedin"]]
+    .forEach(([k,id])=>{ const v=document.getElementById(id).value.trim(); if(v) urls[k]=v; });
+  state.creators=state.creators||[];
+  state.creators.push({id:uid("cr"),name,urls,
+    note:document.getElementById("crNote").value.trim(),createdAt:now()});
+  ["crName","crNote","crYoutube","crWeb","crX","crLinkedin"].forEach(id=>document.getElementById(id).value="");
+  saveState(); renderCreatorsList(); renderAll();
+  toast("⭐ تم إضافة المصدر الموثوق — الموارد الجاية منه هتتعلّم تلقائي");
+  // Re-match existing items against the new creator list (cheap, local).
+  for(const it of state.items){
+    const m=(state.creators||[]).find(cr=>{
+      const ul=(cr.urls||{}); const itemUrl=(it.urlOrPath||"").toLowerCase();
+      const dom=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return""}};
+      const idom=dom(it.urlOrPath||"");
+      return Object.values(ul).some(u=>{
+        const ud=dom(u); if(ud&&idom&&(idom===ud||idom.endsWith("."+ud)))return true;
+        return u.toLowerCase()&&itemUrl.includes(u.toLowerCase());
+      }) || (it.provider||"").toLowerCase()===(cr.name||"").toLowerCase();
+    });
+    if(m) it.creatorId=m.id;
+  }
+  refreshAllPriorities(); saveState(); renderAll();
+}
+function deleteCreator(id){
+  state.items.forEach(i=>{ if(i.creatorId===id) i.creatorId=""; });
+  state.creators=(state.creators||[]).filter(c=>c.id!==id);
+  saveState(); renderCreatorsList(); renderAll();
+  toast("🗑 تم حذف المصدر الموثوق");
+}
+function renderFavorites(){
+  const grid=document.getElementById("favGrid");
+  const favs=state.items.filter(i=>i.creatorId);
+  if(!favs.length){
+    grid.innerHTML=`<div class="empty-state" style="padding:30px">⭐ مفيش موارد من مصادر موثوقة لسه — أضف creators من الزرار فوق، وأي مورد جاي منهم هيتجمّع هنا.</div>`;
+    return;
+  }
+  const byCreator={};
+  favs.forEach(i=>{ (byCreator[i.creatorId]=byCreator[i.creatorId]||[]).push(i); });
+  grid.innerHTML=Object.entries(byCreator).map(([cid,items])=>{
+    const cr=(state.creators||[]).find(c=>c.id===cid);
+    const name=cr?cr.name:"مصدر محذوف";
+    const urls=cr?Object.values(cr.urls||{}).filter(Boolean):[];
+    return `<div class="wl-card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <div style="font-weight:700">⭐ ${esc(name)} <span class="badge eff">${items.length} مورد</span></div>
+        <div style="display:flex;gap:6px">${urls.slice(0,3).map(u=>`<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">🔗</a>`).join("")}</div>
+      </div>
+      ${items.map(it=>`<div style="padding:8px 0;border-top:1px solid var(--border);font-size:13px">
+        <a href="${esc(it.urlOrPath||'#')}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(it.title)}</a>
+        <span class="badge st" style="margin-inline-start:6px">${esc(it.status)}</span>
+        <span class="badge prio ${prioBadgeClass(it.priorityLevel)}">${it.priorityScore}</span>
+      </div>`).join("")}
+    </div>`;
+  }).join("");
 }
 function openAddWatchlist(){ openWatchlistModal(null); }
 function openWatchlistModal(id){
@@ -2347,6 +2487,10 @@ async function pullFromFolder(){
     const nWl=Object.keys(wl).length;
     (data.watchlist||[]).forEach(w=>{if(w.id&&!wl[w.id])wl[w.id]=w;});
     if(Object.keys(wl).length!==nWl){ state.watchlist=Object.values(wl); changed=true; }
+    const cr={}; (state.creators||[]).forEach(c=>{if(c.id)cr[c.id]=c;});
+    const nCr=Object.keys(cr).length;
+    (data.creators||[]).forEach(c=>{if(c.id&&!cr[c.id])cr[c.id]=c;});
+    if(Object.keys(cr).length!==nCr){ state.creators=Object.values(cr); changed=true; }
     // settings stay device-local (tokens/AI prefs are per-device)
     state.version = VERSION;
     if(changed){ saveState(); renderAll(); }

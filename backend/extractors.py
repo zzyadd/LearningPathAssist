@@ -41,6 +41,7 @@ class InspectResult:
     outbound_links: list = field(default_factory=list)
     file_entries: list = field(default_factory=list)    # [(relpath, abs_path)]
     confidence: str = "low"         # high = real text/transcript, low = title/path only
+    provider: str = ""              # channel / owner / site / author name
     error: str = ""
 
 
@@ -78,6 +79,7 @@ def inspect_github(url):
                 return r
             d = meta.json()
             r.title = d.get("full_name") or d.get("name") or url
+            r.provider = (d.get("owner") or {}).get("login") or ""
             r.description = d.get("description") or ""
             r.extra_text = " ".join(d.get("topics") or []) + " " + (d.get("language") or "")
             # README summary
@@ -155,6 +157,7 @@ def inspect_youtube(url):
     if d:
         r.title = d.get("title") or ""
         r.description = (d.get("description") or "")[:800]
+        r.provider = (d.get("channel") or d.get("uploader") or "")[:80]
         entries = d.get("entries") or []
         for e in entries[:60]:
             if isinstance(e, dict) and e.get("title"):
@@ -178,6 +181,7 @@ def inspect_youtube(url):
             if oe.status_code == 200:
                 d2 = oe.json()
                 r.title = d2.get("title", "")
+                r.provider = d2.get("author_name", "")[:80]
                 r.description = d2.get("author_name", "")
                 r.ok = True
                 r.status = "partial"
@@ -211,6 +215,9 @@ def inspect_article(url):
                  soup.find("meta", attrs={"property": "og:description"})
             if md and md.get("content"):
                 r.description = md["content"].strip()
+            sn = soup.find("meta", attrs={"property": "og:site_name"})
+            if sn and sn.get("content"):
+                r.provider = sn["content"].strip()[:80]
             headings = [h.get_text(" ", strip=True)
                         for h in soup.find_all(["h1", "h2"], limit=20)]
             paragraphs = [p.get_text(" ", strip=True)
@@ -255,6 +262,8 @@ def inspect_social(url, platform):
                     data = resp.json()
                     post = data[0]["data"]["children"][0]["data"]
                     r.title = post.get("title", "")
+                    r.provider = ("u/" + post["author"])[:80] \
+                        if post.get("author") else ""
                     body = post.get("selftext", "") or ""
                     r.extra_text = body[:9000]
                     if post.get("url") and str(post["url"]).startswith("http"):

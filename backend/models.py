@@ -19,6 +19,66 @@ TYPES = ["Video", "Playlist", "Channel", "Course", "Repo", "Social Post",
 STATUSES = ["Inbox", "To Review", "In Progress", "Done", "Archived"]
 EFFORTS = ["5m", "15m", "30m", "1h", "3h", "10h+", "Multi-week"]
 CATEGORIES = ["Core Tech", "Business Domain", "Tools & DevOps", "General"]
+LEVELS = ["beginner", "intermediate", "advanced", "expert"]
+
+# Curated vocabularies for rich metadata — matched against title+extracted
+# text so every item carries subject/framework/tool signals even without LLM.
+FRAMEWORKS = {
+    "PyTorch": ["pytorch", "torch"],
+    "TensorFlow": ["tensorflow"],
+    "scikit-learn": ["scikit-learn", "sklearn"],
+    "dbt": ["dbt"],
+    "Apache Airflow": ["airflow"],
+    "Apache Spark": ["spark", "pyspark"],
+    "Apache Kafka": ["kafka"],
+    "React": ["react", "jsx"],
+    "Next.js": ["next.js", "nextjs"],
+    "Vue.js": ["vue.js", "vuejs"],
+    "Angular": ["angular"],
+    "Django": ["django"],
+    "Flask": ["flask"],
+    "FastAPI": ["fastapi"],
+    "LangChain": ["langchain"],
+    "Hugging Face": ["huggingface", "hugging face"],
+    "Snowflake": ["snowflake"],
+    "Power BI": ["power bi", "powerbi"],
+    "Tableau": ["tableau"],
+    "SAP": ["sap ", "sap/"],
+    "Oracle": ["oracle"],
+}
+TOOLS = {
+    "Python": ["python"],
+    "SQL": [" sql", "sql ", "postgresql", "mysql", "bigquery"],
+    "Git": ["git ", "github", "gitlab"],
+    "Jupyter": ["jupyter", "ipython", "notebook"],
+    "VS Code": ["vs code", "vscode", "visual studio code"],
+    "Linux": ["linux", "ubuntu", "bash", "terminal"],
+    "Docker": ["docker", "container"],
+    "Kubernetes": ["kubernetes", "k8s"],
+    "Terraform": ["terraform", "iac"],
+    "AWS": ["aws", "amazon web services"],
+    "GCP": ["gcp", "google cloud"],
+    "Azure": ["azure"],
+    "PostgreSQL": ["postgresql", "postgres"],
+    "MongoDB": ["mongodb"],
+    "Redis": ["redis"],
+    "Neo4j": ["neo4j"],
+    "Cassandra": ["cassandra"],
+    "Excel": ["excel"],
+    "Whisper": ["whisper"],
+    "Ollama": ["ollama"],
+    "MLflow": ["mlflow"],
+}
+LEVEL_KEYWORDS = {
+    "expert": ["expert", "deep internals", "under the hood", "masterclass",
+               "خبير", "متقدم جدا"],
+    "advanced": ["advanced", "deep dive", "production-grade", "internals",
+                 "متقدم", "معمق", "محترف"],
+    "beginner": ["beginner", "basics", "basic ", "intro", "introduction",
+                 "from scratch", "fundamentals", "starter", "أساسيات",
+                 "للمبتدئين", "بداية", "مدخل"],
+    "intermediate": ["intermediate", "middle", "next level", "متوسط"],
+}
 
 TAG_DICT = {
     "AI": ["ai", "llm", "rag", "transformer", "agent", "vlm", "nlp", "gpt",
@@ -153,6 +213,8 @@ def compute_priority(item):
         score += 15
     if item.get("resourceType") in ("Course", "Playlist", "Repo", "Folder"):
         score += 5
+    if item.get("creatorId"):          # trusted-source boost
+        score += 10
     score += item.get("manualPriorityBoost") or 0
     score = max(0, min(100, score))
     return score, level_for(score)
@@ -177,6 +239,94 @@ def suggest_category(tags):
 
 def title_case(s):
     return " ".join(w[:1].upper() + w[1:].lower() for w in (s or "").split())
+
+def detect_level(text):
+    """Guess content difficulty from keywords. Most severe match wins."""
+    t = " " + (text or "").lower() + " "
+    for lvl in ("expert", "advanced", "beginner", "intermediate"):
+        if any(k in t for k in LEVEL_KEYWORDS[lvl]):
+            return lvl
+    return ""
+
+
+def detect_frameworks_tools(text):
+    """Return (frameworks, tools) — canonical names whose keywords appear."""
+    t = " " + (text or "").lower() + " "
+    fw = [n for n, keys in FRAMEWORKS.items()
+          if any(k in t for k in keys)]
+    tl = [n for n, keys in TOOLS.items()
+          if any(k in t for k in keys)]
+    return fw[:6], tl[:6]
+
+
+def fill_item_meta(item):
+    """Deterministic backfill of rich metadata — never overwrites values
+    already set (LLM or manual)."""
+    text = " ".join([item.get("title", ""), item.get("urlOrPath", ""),
+                     item.get("notes", ""), item.get("rawPostText", ""),
+                     item.get("description", ""),
+                     " ".join(item.get("tags") or []),
+                     item.get("category", "")])
+    if not item.get("level"):
+        lvl = detect_level(text)
+        if lvl:
+            item["level"] = lvl
+    if not item.get("subject"):
+        tags = item.get("tags") or []
+        if tags:
+            item["subject"] = title_case(tags[0])
+    if not item.get("frameworks") or not item.get("tools"):
+        fw, tl = detect_frameworks_tools(text)
+        if not item.get("frameworks") and fw:
+            item["frameworks"] = fw
+        if not item.get("tools") and tl:
+            item["tools"] = tl
+    return item
+
+
+def _norm_domain(url):
+    try:
+        return urllib.parse.urlsplit(url or "").netloc.lower().lstrip("www.")
+    except Exception:
+        return ""
+
+
+def match_creator(state, item):
+    """Find a trusted creator matching this item by URL domain, channel
+    handle, or provider name. Returns the creator dict or None."""
+    creators = (state or {}).get("creators") or []
+    if not creators:
+        return None
+    item_url = (item.get("urlOrPath") or "").lower()
+    provider = (item.get("provider") or "").strip().lower()
+    dom = _norm_domain(item_url)
+    for cr in creators:
+        urls = [u for u in (cr.get("urls") or {}).values() if u]
+        name = (cr.get("name") or "").strip().lower()
+        for u in urls:
+            ul = u.lower()
+            ud = _norm_domain(ul)
+            # domain match for websites; substring match for channel/profile URLs
+            if ud and dom and (dom == ud or dom.endswith("." + ud)):
+                return cr
+            if "youtube.com" in ul or "youtu.be" in ul:
+                handle = ul.split("youtube.com/")[-1].strip("/").lower()
+                if handle and handle in item_url:
+                    return cr
+            elif ul and ul in item_url:
+                return cr
+        if name and provider and (provider == name or
+                                  provider in name or name in provider):
+            return cr
+    return None
+
+
+def creator_by_id(state, cid):
+    for cr in (state or {}).get("creators") or []:
+        if cr.get("id") == cid:
+            return cr
+    return None
+
 
 def suggest_section(state, item):
     """Return (section_id_or_None, section_title_to_create_or_match)."""

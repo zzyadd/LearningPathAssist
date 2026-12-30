@@ -14,7 +14,7 @@ def api_get_state():
     st = get_state()
     if st is None:
         st = {"version": "1.0", "settings": default_settings(),
-              "sections": [], "items": [], "watchlist": []}
+              "sections": [], "items": [], "watchlist": [], "creators": []}
     return st
 
 

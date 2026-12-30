@@ -61,7 +61,12 @@ def llm_enrich(item, extra_context=""):
         '"summary":"2-4 sentence factual summary of the CONTENT (topics covered, '
         'what the viewer/reader learns) — ground it in the extracted text, '
         'never invent details",'
-        '"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n'
+        '"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}],'
+        '"provider":"instructor/channel/org/site name or null",'
+        '"level":"beginner|intermediate|advanced|expert or null",'
+        '"subject":"one-word main subject",'
+        '"frameworks":["framework names mentioned or taught"],'
+        '"tools":["tools/platforms used or taught"]}\n'
         "Rules:\n"
         "- tags: 3-6 short tags (English or Arabic). Prefer: AI, Data Science, Data Engineering, "
         "Analytics, Supply Chain, Finance, Management, Operations, Python, SQL, DevOps, BI.\n"
@@ -77,6 +82,13 @@ def llm_enrich(item, extra_context=""):
         "repo components, course modules. Same language as the title. "
         "URLs inside the text become subType \"Extracted Link\" with the URL "
         "inside the title.\n"
+        "- provider: who teaches/publishes it (channel, instructor, org, site).\n"
+        "- level: audience difficulty — beginner (basics/intro), intermediate, "
+        "advanced (deep/pro), expert (research/production internals).\n"
+        "- subject: the single main topic (e.g. \"Data Engineering\", \"ML\", "
+        "\"Project Management\").\n"
+        "- frameworks/tools: only names actually taught or used in the content "
+        "(e.g. PyTorch, dbt, Airflow, Docker, Excel, SAP). Empty list if none.\n"
         f"Resource:\ntitle: {item.get('title','')}\n"
         f"url/path: {item.get('urlOrPath','')}\nplatform: {item.get('platform','')}\n"
         f"type: {item.get('resourceType','')}\n"
@@ -100,6 +112,12 @@ def llm_enrich(item, extra_context=""):
             return None
     valid_sub = {"Lesson", "Video", "Extracted Link", "File", "Task",
                  "PDF", "MD", "TXT"}
+    valid_levels = {"beginner", "intermediate", "advanced", "expert"}
+
+    def _str_list(key, n):
+        return [str(x).strip()[:60] for x in (j.get(key) or [])
+                if str(x).strip()][:n]
+
     return {
         "tags": [str(x).strip() for x in (j.get("tags") or [])
                  if str(x).strip()][:8],
@@ -120,6 +138,11 @@ def llm_enrich(item, extra_context=""):
                        "subType": c.get("subType") if c.get("subType") in valid_sub else "Task"}
                       for c in (j.get("checklist") or [])
                       if str(c.get("title", "")).strip()][:12],
+        "provider": (str(j.get("provider") or "").strip()[:80] or None),
+        "level": (j.get("level") if j.get("level") in valid_levels else None),
+        "subject": (str(j.get("subject") or "").strip()[:60] or None),
+        "frameworks": _str_list("frameworks", 6),
+        "tools": _str_list("tools", 6),
     }
 
 
@@ -141,6 +164,16 @@ def apply_llm_result(item, res):
         item["summary"] = res["summary"]
     if res.get("effort"):
         item["effort"] = res["effort"]
+    if res.get("provider") and not item.get("provider"):
+        item["provider"] = res["provider"]
+    if res.get("level") and not item.get("level"):
+        item["level"] = res["level"]
+    if res.get("subject") and not item.get("subject"):
+        item["subject"] = res["subject"]
+    if res.get("frameworks") and not item.get("frameworks"):
+        item["frameworks"] = res["frameworks"]
+    if res.get("tools") and not item.get("tools"):
+        item["tools"] = res["tools"]
     if res.get("checklist") and item.get("resourceType") not in ("Folder", "Repo"):
         item["checklist"] = [
             {"id": uid("sub"),

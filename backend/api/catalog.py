@@ -4,8 +4,8 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from ..db import get_state, save_state
-from ..models import (now_iso, refresh_priority, suggest_section,
-                      tag_evidence)
+from ..models import (fill_item_meta, match_creator, now_iso,
+                      refresh_priority, suggest_section, tag_evidence)
 
 router = APIRouter()
 
@@ -23,6 +23,9 @@ def api_resort():
                            it.get("notes", ""), it.get("rawPostText", ""),
                            " ".join(it.get("tags") or [])])
         it["tagEvidence"] = tag_evidence(corpus)
+        fill_item_meta(it)
+        cr = match_creator(state, it)
+        it["creatorId"] = cr["id"] if cr else ""
         sec_id, _name = suggest_section(state, it)
         if sec_id:
             it["sectionId"] = sec_id
