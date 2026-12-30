@@ -28,7 +28,8 @@ No build step. No accounts. No cloud lock-in. Works fully offline.
 | **Async job pipeline** | Every heavy operation (OCR, Whisper, LLM, playlist expansion) runs in a SQLite-backed queue — UI never blocks, failures surface immediately |
 | **Multi-device sync** | Syncthing folder bridge (File System Access API), private GitHub Gist push/pull, localStorage fallback — captures made on a phone get `pendingProcess` and are fully processed when the laptop comes online |
 | **Semantic search** | TF-IDF always on + optional Ollama `nomic-embed-text` embeddings blended in |
-| **Progress everywhere** | Every long operation (capture, ingest, reprocess, re-organize, sync) shows a persistent progress bar — no silent toasts |
+| **Progress everywhere** | Every long operation (capture, ingest, reprocess, re-organize, sync) shows a persistent progress bar with a **⏹ stop** button — no silent toasts |
+| **Refresh-proof operations** | In-flight work is registered in `state.activeOps` (localStorage + Syncthing + server) — a page refresh never loses it: server jobs resume polling, the browser AI loop resumes skipping finished items. **🧹 Free AI** unloads the engine and frees VRAM |
 | **Offline-first UI** | Single `index.html`, zero build step, works from `file://` — auto-detects the API and degrades gracefully |
 
 ---
@@ -171,7 +172,8 @@ payload (`item`, `suggested_section`, `duplicate`, `inspector`).
 | POST | `/api/ingest` | `{url, manual_text?, notes?, status?, effort?, priority_boost?}` → `{job_id}` |
 | POST | `/api/ingest-file` | multipart file upload → `{job_id}` |
 | POST | `/api/ingest-folder` | `{path, ...}` server-local folder scan |
-| GET | `/api/jobs/{id}` | poll: `queued → running → done/error` |
+| GET | `/api/jobs/{id}` | poll: `queued → running → done/error/cancelled` |
+| POST | `/api/jobs/{id}/cancel` | cooperative cancel — worker stops between items, partial progress kept |
 | POST | `/api/process-item/{id}` | re-run the full pipeline on one item |
 | POST | `/api/process-pending` | queue all `pendingProcess` items (mobile captures) |
 | POST | `/api/reorganize` | LLM/deterministic re-tag + re-section + remap all items |

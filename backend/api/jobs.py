@@ -32,7 +32,24 @@ def api_job(job_id: str):
         out["result"] = job["result"]
     elif job["status"] in ("error", "failed"):
         out["error"] = job["error"]
+    elif job["status"] == "cancelled":
+        out["cancelled"] = True
     return out
+
+
+@router.post("/api/jobs/{job_id}/cancel")
+def api_cancel_job(job_id: str):
+    """Cooperatively cancel a queued/running job. The worker checks the flag
+    between items (enrich loop) and before persisting ingest results, so a
+    cancel stops future work without losing already-saved progress."""
+    job = db.get_job(job_id)
+    if not job:
+        return JSONResponse({"ok": False, "error": "job not found"},
+                            status_code=404)
+    if job["status"] in ("queued", "running"):
+        db.set_job(job_id, "cancelled")
+        return {"ok": True, "status": "cancelled"}
+    return {"ok": True, "status": job["status"], "note": "already finished"}
 
 
 @router.post("/api/reorganize")

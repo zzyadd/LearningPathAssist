@@ -244,6 +244,7 @@
       <button class="btn" onclick="openAddSection()">+ Add Section</button>
       <button class="btn" onclick="openSyncModal()">⇅ Multi-Device Sync</button>
       <button class="btn" id="btnAI" onclick="toggleAI()">🧠 AI Engine</button>
+      <button class="btn hidden" id="btnKillAI" onclick="killAI()" title="إيقاف محرك AI وتفريغ الذاكرة (VRAM)">🧹 Free AI</button>
       <button class="btn" id="btnReorg" onclick="aiReorganize()" disabled title="إعادة تصنيف وترتيب كل العناصر بالـ AI">🔄 AI Re-organize</button>
       <button class="btn hidden" id="btnPending" onclick="processPendingItems()" title="عناصر محفوظة من الموبايل بتستنى المعالجة على السيرفر"></button>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
@@ -607,6 +608,8 @@ async function pollJob(jobId,label){
         const r=await fetch(API_BASE+"/api/jobs/"+jobId);
         const j=await r.json();
         if(j.status==="done"){ if(label) showProgress(1,label+" ✓"); return j.result; }
+        if(j.status==="cancelled")
+          throw new Error("__jobfail__⏹ تم إلغاء العملية — الشغل الجزئي محفوظ");
         if(j.status==="error"||j.status==="failed")
           throw new Error("__jobfail__"+(j.error||("job "+j.status)));
       }catch(e){
@@ -630,7 +633,10 @@ async function ingestFileViaServer(file){
   const r=await fetch(API_BASE+"/api/ingest-file",{method:"POST",body:fd});
   const d=await r.json();
   if(!r.ok||!d.job_id) throw new Error(d.error||"upload failed");
-  return pollJob(d.job_id,"⏳ جاري فحص الملف على السيرفر…");
+  const opId=beginOp({kind:"jobs",jobIds:[d.job_id],total:1,
+    label:"⏳ جاري فحص الملف على السيرفر…"});
+  try{ return await pollJob(d.job_id,"⏳ جاري فحص الملف على السيرفر…"); }
+  finally{ endOp(opId); }
 }
 let qcFile=null;
 /* ---------- reprocess / pending mobile captures ---------- */
@@ -641,7 +647,11 @@ async function reprocessItem(itemId){
     const r=await fetch(API_BASE+"/api/process-item/"+itemId,{method:"POST"});
     const j=await r.json();
     if(!j.ok) throw new Error(j.error||"rejected");
-    const res=await pollJob(j.job_id,"⏳ جاري إعادة المعالجة…");
+    const opId=beginOp({kind:"jobs",jobIds:[j.job_id],total:1,
+      label:"⏳ جاري إعادة المعالجة…"});
+    let res=null;
+    try{ res=await pollJob(j.job_id,"⏳ جاري إعادة المعالجة…"); }
+    finally{ endOp(opId); }
     if(res&&res.item){
       const idx=state.items.findIndex(i=>i.id===itemId);
       if(idx>=0){ state.items[idx]=res.item; }
@@ -660,6 +670,8 @@ async function processPendingItems(){
     const j=await r.json();
     if(!j.ok||!j.queued) return;
     toast("⏳ "+j.queued+" عنصر في الانتظار — المعالجة على السيرفر…");
+    const opId=beginOp({kind:"jobs",jobIds:j.job_ids.slice(),total:j.job_ids.length,
+      label:"⏳ معالجة العناصر المعلّقة…"});
     showProgress(0,`⏳ معالجة ${j.job_ids.length} عناصر معلّقة…`);
     try{
       for(let pi=0;pi<j.job_ids.length;pi++){
@@ -673,7 +685,7 @@ async function processPendingItems(){
           }
         }catch(e){ /* leave pendingProcess flag for next sync */ }
       }
-    }finally{ hideProgress(); }
+    }finally{ endOp(opId); hideProgress(); }
     saveState(); renderAll();
     toast("✅ تمت معالجة العناصر المعلّقة");
   }catch(e){ /* server hiccup — retry on next sync */ }
@@ -728,7 +740,7 @@ function defaultState(){
   return {
     version: VERSION,
     settings:{ gistToken:"", gistId:"", autoTagEnabled:true, lastSyncedAt:null, aiEnabled:false, aiModel:"", syncFolderPath:"" },
-    sections:[], items:[], watchlist:[], creators:[]
+    sections:[], items:[], watchlist:[], creators:[], activeOps:[]
   };
 }
 
@@ -740,6 +752,7 @@ function loadState(){
     if(!s.sections || !s.items || !s.watchlist){ state = seedState(); saveState(); return; }
     s.settings = Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""}, s.settings||{});
     if(!Array.isArray(s.creators)) s.creators=[];
+    if(!Array.isArray(s.activeOps)) s.activeOps=[];
     state = s;
   }catch(e){ state = seedState(); saveState(); }
 }
@@ -1493,7 +1506,12 @@ async function submitQuickCapture(){
             priority_boost:parseInt(document.getElementById("qcBoost").value)||0
           })});
         const d0=await resp.json();
-        if(resp.ok && d0.job_id) data=await pollJob(d0.job_id,"⏳ جاري المعالجة على السيرفر…");
+        if(resp.ok && d0.job_id){
+          const opId=beginOp({kind:"jobs",jobIds:[d0.job_id],total:1,
+            label:"⏳ جاري المعالجة على السيرفر…"});
+          try{ data=await pollJob(d0.job_id,"⏳ جاري المعالجة على السيرفر…"); }
+          finally{ endOp(opId); }
+        }
         else throw new Error(d0.error||"ingest rejected");
       }
       if(data && await finishIngestResult(data,manualSection)) return;
@@ -1581,23 +1599,30 @@ async function submitBulkCapture(urls,manualSection){
   let ok=0;
   if(serverOnline){
     closeModal("mQuickCapture");
-    for(let bi=0;bi<urls.length;bi++){
-      const u=urls[bi];
-      showProgress(bi/urls.length,`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
-      toast(`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
-      try{
-        const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
-          headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({url:u,
-            manual_text:[raw,notes].filter(Boolean).join("\n\n"),
-            notes,status,effort,priority_boost:boost})});
-        const d0=await resp.json();
-        if(!d0.job_id) continue;
-        const res=await pollJob(d0.job_id,`⏳ ${bi+1}/${urls.length} — معالجة على السيرفر…`);
-        if(res&&res.item&&!res.duplicate) ok++;
-      }catch(e){ toast("⚠️ تخطّي "+u.slice(0,45)+" — "+(e.message||e),"err"); }
-    }
-    hideProgress();
+    const bulkOp=beginOp({kind:"jobs",jobIds:[],total:urls.length,
+      label:"⏳ Bulk capture على السيرفر…"});
+    try{
+      for(let bi=0;bi<urls.length;bi++){
+        const u=urls[bi];
+        showProgress(bi/urls.length,`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
+        toast(`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
+        try{
+          const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({url:u,
+              manual_text:[raw,notes].filter(Boolean).join("\n\n"),
+              notes,status,effort,priority_boost:boost})});
+          const d0=await resp.json();
+          if(d0.job_id){
+            const op=(state.activeOps||[]).find(x=>x.id===bulkOp);
+            if(op){ op.jobIds.push(d0.job_id); saveState(); }
+          }
+          if(!d0.job_id) continue;
+          const res=await pollJob(d0.job_id,`⏳ ${bi+1}/${urls.length} — معالجة على السيرفر…`);
+          if(res&&res.item&&!res.duplicate) ok++;
+        }catch(e){ toast("⚠️ تخطّي "+u.slice(0,45)+" — "+(e.message||e),"err"); }
+      }
+    }finally{ endOp(bulkOp); hideProgress(); }
     // Server persisted every item (+ any auto-created sections) — adopt the
     // fresh state once instead of pushing items into a possibly-stale
     // sections array (which would orphan them, same bug as single ingest).
@@ -1958,6 +1983,8 @@ function updateAIButtons(){
   // enabled when EITHER the browser AI is ready OR the server is online
   // (server runs Ollama-side enrichment as a fallback engine)
   if(r) r.disabled=!(aiReady()||serverOnline);
+  const k=document.getElementById("btnKillAI");
+  if(k) k.classList.toggle("hidden",!(aiReady()||aiState==="server"||aiState==="loading"));
   // tooltip shows which model actually loaded (auto-selected, may differ
   // from default on weaker hardware)
   if(b && aiReady() && aiModelUsed) b.title="AI model: "+aiModelUsed;
@@ -2006,6 +2033,14 @@ async function ensureAI(){
           initProgressCallback:(cb)=>{ aiPct=Math.round((cb.progress||0)*100); renderHeader(); updateAIButtons(); }
         });
         aiModelUsed = model;
+        // User hit "Free AI" while the ~3.4GB model was still downloading —
+        // unload immediately instead of caching weights nobody will use.
+        if(!state.settings.aiEnabled){
+          try{ await aiEngine.unload(); }catch(e){}
+          aiEngine=null; aiState="off";
+          renderHeader(); updateAIButtons();
+          return null;
+        }
         aiState="ready"; renderHeader(); updateAIButtons();
         toast("🧠 AI Engine ready — "+model);
         return aiEngine;
@@ -2152,9 +2187,15 @@ function showProgress(frac,label){
     bar.innerHTML=`<div id="aiProgFill" style="height:100%;width:0%;`+
       `background:linear-gradient(90deg,#58a6ff,#3fb950);transition:width .3s"></div>`+
       `<div id="aiProgLabel" style="position:absolute;top:-22px;inset-inline:0;`+
-      `text-align:center;font-size:11px;color:var(--muted)"></div>`;
+      `text-align:center;font-size:11px;color:var(--muted)"></div>`+
+      `<button id="aiProgStop" onclick="stopActiveWork()" title="إيقاف العمليات الجارية" `+
+      `style="position:absolute;top:-26px;inset-inline-end:8px;display:none;`+
+      `background:#da3633;color:#fff;border:0;border-radius:6px;padding:1px 8px;`+
+      `font-size:11px;cursor:pointer">⏹ إيقاف</button>`;
     document.body.appendChild(bar);
   }
+  const stopBtn=document.getElementById("aiProgStop");
+  if(stopBtn) stopBtn.style.display=(state.activeOps&&state.activeOps.length)?"inline-block":"none";
   if(frac!=null)
     document.getElementById("aiProgFill").style.width=(Math.min(1,Math.max(0,frac))*100)+"%";
   document.getElementById("aiProgLabel").textContent=label||"";
@@ -2163,6 +2204,94 @@ function showProgress(frac,label){
 function hideProgress(){
   const bar=document.getElementById("aiProgBar");
   if(bar) bar.style.display="none";
+}
+
+/* ---------------- Durable operations (survive page refresh) ----------------
+   Every long operation registers an "op" in state.activeOps — persisted to
+   localStorage, the Syncthing folder AND the server state doc, so a refresh
+   (or crash) never loses track of in-flight work. Server-side workers persist
+   their own results, so resume = re-attach polling; the WebLLM loop resumes
+   by skipping already-processed item ids. */
+let _opSeq=0, aiAbortRun=false;
+function beginOp(op){
+  op.id=op.id||("op_"+(++_opSeq)+"_"+Date.now());
+  op.startedAt=op.startedAt||now();
+  state.activeOps=state.activeOps||[];
+  state.activeOps.push(op); saveState();
+  return op.id;
+}
+function patchOp(id,patch){
+  const o=(state.activeOps||[]).find(x=>x.id===id);
+  if(o){ Object.assign(o,patch); saveState(); }
+}
+function endOp(id){
+  state.activeOps=(state.activeOps||[]).filter(x=>x.id!==id);
+  saveState();
+  if(!state.activeOps.length) hideProgress();
+}
+async function stopActiveWork(){
+  const ops=(state.activeOps||[]).slice();
+  if(!ops.length){ hideProgress(); return; }
+  aiAbortRun=true;                       // stops the in-browser AI loop
+  if(serverOnline){
+    for(const op of ops)
+      for(const jid of (op.jobIds||[]))
+        fetch(API_BASE+"/api/jobs/"+jid+"/cancel",{method:"POST"}).catch(()=>{});
+  }
+  state.activeOps=[]; saveState(); hideProgress();
+  toast("⏹ تم إرسال طلب الإيقاف — أي نتائج اتعملت هتفضل محفوظة");
+}
+/* Called once at boot: re-attach to operations that were running when the
+   page was refreshed/closed. */
+async function resumeOps(){
+  const ops=(state.activeOps||[]).slice();
+  if(!ops.length) return;
+  // Browser-side AI re-org doesn't need the server — resume it even offline.
+  for(const op of ops.filter(o=>o.kind==="aireorg")){
+    endOp(op.id);
+    if(state.settings.aiEnabled){
+      toast("↻ استئناف AI Re-organize بعد إعادة التحميل…");
+      aiReorganize(new Set(op.doneIds||[]));
+    }
+  }
+  const jobOps=(state.activeOps||[]).filter(o=>o.kind!=="aireorg");
+  if(!jobOps.length) return;
+  if(!serverOnline){
+    toast("⏳ "+jobOps.length+" عملية كانت شغالة — هتستأنف تلقائياً لما السيرفر يرجع","err");
+    return;
+  }
+  for(const op of jobOps){
+    // kind "jobs": workers already persist their results server-side —
+    // we only need to wait for terminal status, then adopt fresh state.
+    const jids=op.jobIds||[]; let finished=0, bad=0;
+    for(const jid of jids){
+      try{
+        const jr=await fetch(API_BASE+"/api/jobs/"+jid);
+        const j=await jr.json();
+        if(j.status==="done"||j.status==="failed"||j.status==="error"||
+           j.status==="cancelled"){ if(j.status!=="done")bad++; finished++; continue; }
+        await pollJob(jid,op.label||"⏳ استئناف عملية…");
+        finished++;
+      }catch(e){ bad++; finished++; }
+      patchOp(op.id,{done:finished,total:jids.length});
+    }
+    endOp(op.id);
+    if(bad) toast("⚠️ "+bad+" عملية من السابقة فشلت/اتلغت","err");
+  }
+  try{
+    const sr=await fetch(API_BASE+"/api/state"); const s=await sr.json();
+    if(s&&Array.isArray(s.items)){ state=s; saveState(); renderAll(); }
+  }catch(e){ /* keep local */ }
+}
+/* "Free AI" — disables the engine and attempts to unload WebLLM weights.
+   VRAM is fully released on next page refresh regardless. */
+async function killAI(){
+  state.settings.aiEnabled=false; saveState();
+  aiState="off"; aiAbortRun=true;
+  try{ if(aiEngine&&aiEngine.unload) await aiEngine.unload(); }catch(e){}
+  try{ aiEngine=null; }catch(e){}
+  renderHeader(); updateAIButtons();
+  toast("🧹 تم إيقاف محرك AI — اعمل refresh للصفحة لتفريغ الـ VRAM بالكامل");
 }
 
 /* Re-run AI enrichment + re-section + re-sort across ALL items.
@@ -2174,7 +2303,9 @@ function hideProgress(){
         re-tags, re-scores, re-sections.
      WebLLM is only downloaded (~3.4GB) when the user enabled AI AND no
      server LLM exists — never burned just for a re-organize. */
-async function aiReorganize(){
+async function aiReorganize(skipIds){
+  aiAbortRun=false;
+  const skip=skipIds||new Set();
   const srvAI = await serverAIAvailable();
   if(!aiReady() && state.settings.aiEnabled && !srvAI){
     try{ await ensureAI(); }catch(e){ /* fall through to server/deterministic */ }
@@ -2183,10 +2314,13 @@ async function aiReorganize(){
   if(useServer){
     toast("⏳ إعادة التنظيم على السيرفر"+(srvAI?" (Ollama)":" — deterministic…"));
     showProgress(0.05,"⏳ الشغل بيحصل على السيرفر — استنى…");
+    let opId=null;
     try{
       const r=await fetch(API_BASE+"/api/reorganize",{method:"POST"});
       const j=await r.json();
       if(!j.ok) throw new Error(j.error||"rejected");
+      opId=beginOp({kind:"jobs",jobIds:[j.job_id],total:1,
+        label:"⏳ AI Re-organize على السيرفر…"});
       const progTimer=setInterval(()=>{
         const f=document.getElementById("aiProgFill");
         if(f) f.style.width=Math.min(95,parseFloat(f.style.width||5)+4)+"%";
@@ -2201,27 +2335,34 @@ async function aiReorganize(){
       const n=(res&&res.enriched!=null)?res.enriched:"?";
       toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر"+((res&&res.reason)?" ("+res.reason+")":""));
     }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
-    finally{ hideProgress(); }
+    finally{ if(opId)endOp(opId); hideProgress(); }
     return;
   }
   if(aiReady()){
     const total=state.items.length; let n=0, changed=0;
+    const opId=beginOp({kind:"aireorg",doneIds:[],total,
+      label:"🤖 AI Re-organize — 0/"+total});
     showProgress(0,"🤖 AI Re-organize — 0/"+total);
     try{
       for(const it of state.items){
         n++;
+        if(skip.has(it.id)){ showProgress(n/total,`🤖 AI: ${n}/${total} — تخطّي (اتعمل قبل كده)`); continue; }
+        if(aiAbortRun) break;
         showProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
         toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
         try{
           if(await aiEnrich(it)) changed++;
           autoAssignSection(it);
           it.updatedAt=now();
+          const op=(state.activeOps||[]).find(x=>x.id===opId);
+          if(op){ op.doneIds.push(it.id); saveState(); }
           saveState(); renderAll();
         }catch(e){ /* keep deterministic state for this item */ }
       }
-    }finally{ hideProgress(); }
+    }finally{ endOp(opId); hideProgress(); }
     refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
-    toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+    toast(aiAbortRun?"⏹ تم إيقاف AI Re-organize — العناصر المعالجة محفوظة":
+      `🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
     return;
   }
   // Nothing available at all.
@@ -2677,6 +2818,7 @@ function resetSeed(){
           state=seedState(); saveState();           // first run → seed & push to server
         }else{
           s.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""},s.settings||{});
+          if(!Array.isArray(s.activeOps)) s.activeOps=[];
           state=s; saveState();                    // normalize + cache locally
         }
         renderAll();
@@ -2691,6 +2833,7 @@ function resetSeed(){
   }
   updateAIButtons();
   if(serverOnline) processPendingItems();  // laptop picks up mobile captures
+  resumeOps();  // re-attach to anything that was running when the page reloaded
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.
@@ -2727,6 +2870,7 @@ function resetSeed(){
       saveState();              // push local (incl. pending) state to SQLite
       processPendingItems();    // laptop runs the heavy workflow for mobile
     }
+    resumeOps();                // pick up ops that were waiting on the server
     toast("🖥️ السيرفر رجع ONLINE");
   },30000);
   // Folder replica sync: pull Syncthing-folder changes every 20s so captures

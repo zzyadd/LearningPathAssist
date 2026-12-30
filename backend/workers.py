@@ -55,9 +55,14 @@ async def _worker():
             fail_job(jid, str(e))
 
 
+def _is_cancelled(jid):
+    job = get_job(jid)
+    return bool(job and job["status"] == "cancelled")
+
+
 def _process_claimed(jid):
     job = get_job(jid)
-    if not job or job["status"] == "done":
+    if not job or job["status"] in ("done", "cancelled"):
         return
     try:
         payload = job["payload"]
@@ -143,6 +148,10 @@ def _process_claimed(jid):
                 except Exception:
                     pass
             save_state(state)
+            if _is_cancelled(jid):
+                set_job(jid, "cancelled",
+                        result={"item": item, "cancelled": True})
+                return
             set_job(jid, "done", result={"item": item})
             return
 
@@ -174,7 +183,11 @@ def _process_claimed(jid):
                                 "reason": "ollama offline — deterministic refresh only"})
                 return
             done = 0
+            cancelled = False
             for it in items:
+                if _is_cancelled(jid):
+                    cancelled = True
+                    break
                 if not llm.llm_enabled(state):
                     break
                 try:
@@ -199,6 +212,11 @@ def _process_claimed(jid):
                 except Exception:
                     continue
                 save_state(state)   # incremental — survives long jobs
+            if cancelled or _is_cancelled(jid):
+                set_job(jid, "cancelled",
+                        result={"enriched": done, "total": len(items),
+                                "cancelled": True})
+                return
             # ---- LLM section planner: cluster items into named phases ----
             groups = llm.llm_plan_sections(items)
             if groups:
@@ -246,6 +264,9 @@ def _process_claimed(jid):
         else:
             raise RuntimeError(f"unknown job kind {kind}")
 
+        if _is_cancelled(jid):
+            set_job(jid, "cancelled")
+            return
         router.persist_ingest(result)
         set_job(jid, "done", result=result)
     except Exception as e:

@@ -278,6 +278,28 @@ def test_reorganize_endpoint():
         assert res["total"] >= 1
 
 
+def test_cancel_job_endpoint():
+    """POST /api/jobs/{id}/cancel marks queued/running jobs 'cancelled' so the
+    worker stops between items; finished jobs are reported, unknown → 404."""
+    from backend import db as dbmod
+    from backend.models import uid
+    jid = uid("job")
+    with dbmod.db() as c:
+        c.execute("INSERT INTO jobs (id,status,kind,payload,created_at,updated_at)"
+                  " VALUES (?,?,?,?,?,?)",
+                  (jid, "running", "enrich", "{}", "2026-01-01", "2026-01-01"))
+    with TestClient(app) as client:
+        r = client.post(f"/api/jobs/{jid}/cancel")
+        assert r.json()["ok"] is True and r.json()["status"] == "cancelled"
+        j = client.get(f"/api/jobs/{jid}").json()
+        assert j["status"] == "cancelled" and j.get("cancelled") is True
+        # already-terminal job → ok but untouched
+        r2 = client.post(f"/api/jobs/{jid}/cancel")
+        assert r2.json()["ok"] is True
+        # unknown job → 404
+        assert client.post("/api/jobs/nope/cancel").status_code == 404
+
+
 def test_obsidian_export():
     import tempfile
     with TestClient(app) as client:
