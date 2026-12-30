@@ -596,23 +596,28 @@ function ensureSectionByTitle(name){
   return s.id;
 }
 const _sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function pollJob(jobId){
+async function pollJob(jobId,label){
   // Heavy jobs (PDF OCR / Whisper / LLM) can take a while — poll up to ~4 min.
-  for(let i=0;i<200;i++){
-    await _sleep(1200);
-    try{
-      const r=await fetch(API_BASE+"/api/jobs/"+jobId);
-      const j=await r.json();
-      if(j.status==="done") return j.result;
-      if(j.status==="error"||j.status==="failed")
-        throw new Error("__jobfail__"+(j.error||("job "+j.status)));
-    }catch(e){
-      // Job-level failure → abort immediately. Network hiccups → keep polling.
-      if(e.message&&e.message.startsWith("__jobfail__"))
-        throw new Error(e.message.slice(11));
+  // Optional label → floating progress bar for the whole wait.
+  if(label) showProgress(0.08,label);
+  try{
+    for(let i=0;i<200;i++){
+      await _sleep(1200);
+      try{
+        const r=await fetch(API_BASE+"/api/jobs/"+jobId);
+        const j=await r.json();
+        if(j.status==="done"){ if(label) showProgress(1,label+" ✓"); return j.result; }
+        if(j.status==="error"||j.status==="failed")
+          throw new Error("__jobfail__"+(j.error||("job "+j.status)));
+      }catch(e){
+        // Job-level failure → abort immediately. Network hiccups → keep polling.
+        if(e.message&&e.message.startsWith("__jobfail__"))
+          throw new Error(e.message.slice(11));
+      }
+      if(label) showProgress(Math.min(0.92,0.08+i*0.004),label);
     }
-  }
-  throw new Error("job timeout");
+    throw new Error("job timeout");
+  }finally{ if(label) setTimeout(hideProgress,900); }
 }
 async function ingestFileViaServer(file){
   const fd=new FormData();
@@ -625,7 +630,7 @@ async function ingestFileViaServer(file){
   const r=await fetch(API_BASE+"/api/ingest-file",{method:"POST",body:fd});
   const d=await r.json();
   if(!r.ok||!d.job_id) throw new Error(d.error||"upload failed");
-  return pollJob(d.job_id);
+  return pollJob(d.job_id,"⏳ جاري فحص الملف على السيرفر…");
 }
 let qcFile=null;
 /* ---------- reprocess / pending mobile captures ---------- */
@@ -636,7 +641,7 @@ async function reprocessItem(itemId){
     const r=await fetch(API_BASE+"/api/process-item/"+itemId,{method:"POST"});
     const j=await r.json();
     if(!j.ok) throw new Error(j.error||"rejected");
-    const res=await pollJob(j.job_id);
+    const res=await pollJob(j.job_id,"⏳ جاري إعادة المعالجة…");
     if(res&&res.item){
       const idx=state.items.findIndex(i=>i.id===itemId);
       if(idx>=0){ state.items[idx]=res.item; }
@@ -655,15 +660,20 @@ async function processPendingItems(){
     const j=await r.json();
     if(!j.ok||!j.queued) return;
     toast("⏳ "+j.queued+" عنصر في الانتظار — المعالجة على السيرفر…");
-    for(const jid of j.job_ids){
-      try{
-        const res=await pollJob(jid);
-        if(res&&res.item){
-          const idx=state.items.findIndex(i=>i.id===res.item.id);
-          if(idx>=0) state.items[idx]=res.item;
-        }
-      }catch(e){ /* leave pendingProcess flag for next sync */ }
-    }
+    showProgress(0,`⏳ معالجة ${j.job_ids.length} عناصر معلّقة…`);
+    try{
+      for(let pi=0;pi<j.job_ids.length;pi++){
+        const jid=j.job_ids[pi];
+        showProgress(pi/j.job_ids.length,`⏳ ${pi+1}/${j.job_ids.length} — معالجة معلّقة…`);
+        try{
+          const res=await pollJob(jid,`⏳ ${pi+1}/${j.job_ids.length} — معالجة معلّقة…`);
+          if(res&&res.item){
+            const idx=state.items.findIndex(i=>i.id===res.item.id);
+            if(idx>=0) state.items[idx]=res.item;
+          }
+        }catch(e){ /* leave pendingProcess flag for next sync */ }
+      }
+    }finally{ hideProgress(); }
     saveState(); renderAll();
     toast("✅ تمت معالجة العناصر المعلّقة");
   }catch(e){ /* server hiccup — retry on next sync */ }
@@ -1483,7 +1493,7 @@ async function submitQuickCapture(){
             priority_boost:parseInt(document.getElementById("qcBoost").value)||0
           })});
         const d0=await resp.json();
-        if(resp.ok && d0.job_id) data=await pollJob(d0.job_id);
+        if(resp.ok && d0.job_id) data=await pollJob(d0.job_id,"⏳ جاري المعالجة على السيرفر…");
         else throw new Error(d0.error||"ingest rejected");
       }
       if(data && await finishIngestResult(data,manualSection)) return;
@@ -1571,8 +1581,10 @@ async function submitBulkCapture(urls,manualSection){
   let ok=0;
   if(serverOnline){
     closeModal("mQuickCapture");
-    for(const u of urls){
-      toast(`⏳ ${ok+1}/${urls.length} — ${u.slice(0,55)}`);
+    for(let bi=0;bi<urls.length;bi++){
+      const u=urls[bi];
+      showProgress(bi/urls.length,`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
+      toast(`⏳ ${bi+1}/${urls.length} — ${u.slice(0,55)}`);
       try{
         const resp=await fetch(API_BASE+"/api/ingest",{method:"POST",
           headers:{"Content-Type":"application/json"},
@@ -1581,16 +1593,19 @@ async function submitBulkCapture(urls,manualSection){
             notes,status,effort,priority_boost:boost})});
         const d0=await resp.json();
         if(!d0.job_id) continue;
-        const res=await pollJob(d0.job_id);
-        if(res&&res.item){
-          const it=res.item;
-          it.status=status||it.status; it.effort=effort||it.effort;
-          if(manualSection) it.sectionId=manualSection;
-          if(!state.items.find(x=>x.id===it.id)){ state.items.push(it); ok++; }
-          saveState(); renderAll();
-        }
+        const res=await pollJob(d0.job_id,`⏳ ${bi+1}/${urls.length} — معالجة على السيرفر…`);
+        if(res&&res.item&&!res.duplicate) ok++;
       }catch(e){ toast("⚠️ تخطّي "+u.slice(0,45)+" — "+(e.message||e),"err"); }
     }
+    hideProgress();
+    // Server persisted every item (+ any auto-created sections) — adopt the
+    // fresh state once instead of pushing items into a possibly-stale
+    // sections array (which would orphan them, same bug as single ingest).
+    try{
+      const sr=await fetch(API_BASE+"/api/state"); const s=await sr.json();
+      if(s&&Array.isArray(s.items)){ state=s; saveState(); }
+    }catch(e){ /* keep local state */ }
+    renderAll();
     toast(`✅ تم إضافة ${ok}/${urls.length} مورد — شغّل 🔄 AI Re-organize لتجميعهم في مراحل`);
   }else{
     // Offline / mobile: save all as pendingProcess items — the laptop
@@ -1938,7 +1953,7 @@ function aiLabel(){
 }
 function updateAIButtons(){
   const b=document.getElementById("btnAI");
-  if(b) b.textContent = aiReady()?"🧠 AI: ON":"🧠 "+aiLabel();
+  if(b) b.textContent = aiReady()?"🧠 AI: ON":(aiState==="server"?"🧠 AI: Ollama":"🧠 "+aiLabel());
   const r=document.getElementById("btnReorg");
   // enabled when EITHER the browser AI is ready OR the server is online
   // (server runs Ollama-side enrichment as a fallback engine)
@@ -2125,8 +2140,9 @@ async function serverAIAvailable(){
   }catch(e){ return false; }
 }
 
-/* Floating progress bar for long AI passes (browser loop + server job). */
-function showAIProgress(frac,label){
+/* Floating progress bar for any long operation (AI passes, ingest jobs,
+   sync, exports). frac 0..1, or null for indeterminate creep. */
+function showProgress(frac,label){
   let bar=document.getElementById("aiProgBar");
   if(!bar){
     bar=document.createElement("div");
@@ -2139,54 +2155,38 @@ function showAIProgress(frac,label){
       `text-align:center;font-size:11px;color:var(--muted)"></div>`;
     document.body.appendChild(bar);
   }
-  document.getElementById("aiProgFill").style.width=(frac*100)+"%";
+  if(frac!=null)
+    document.getElementById("aiProgFill").style.width=(Math.min(1,Math.max(0,frac))*100)+"%";
   document.getElementById("aiProgLabel").textContent=label||"";
   bar.style.display="block";
 }
-function hideAIProgress(){
+function hideProgress(){
   const bar=document.getElementById("aiProgBar");
   if(bar) bar.style.display="none";
 }
 
-/* Re-run AI enrichment + re-section + re-sort across ALL items. */
+/* Re-run AI enrichment + re-section + re-sort across ALL items.
+   Engine priority (optimal pick, automatic):
+     1. Ollama on the server (srvAI)      → deepest path: LLM enrich +
+        section planner + creator matching, all server-side.
+     2. WebLLM already loaded in browser  → real LLM without a download.
+     3. Server deterministic pass         → no LLM anywhere: still
+        re-tags, re-scores, re-sections.
+     WebLLM is only downloaded (~3.4GB) when the user enabled AI AND no
+     server LLM exists — never burned just for a re-organize. */
 async function aiReorganize(){
-  // If Ollama is reachable, prefer it — no need to trigger a fresh ~3.4GB
-  // WebLLM download just for a re-organize pass.
   const srvAI = await serverAIAvailable();
-  // 1) If WebLLM is already loaded (or server AI is absent), use the browser.
   if(!aiReady() && state.settings.aiEnabled && !srvAI){
-    try{ await ensureAI(); }catch(e){ /* try server next */ }
+    try{ await ensureAI(); }catch(e){ /* fall through to server/deterministic */ }
   }
-  if(aiReady()){
-    const total=state.items.length; let n=0, changed=0;
-    showAIProgress(0,"🤖 AI Re-organize — 0/"+total);
-    try{
-      for(const it of state.items){
-        n++;
-        showAIProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
-        toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
-        try{
-          if(await aiEnrich(it)) changed++;
-          autoAssignSection(it);
-          it.updatedAt=now();
-          saveState(); renderAll();
-        }catch(e){ /* keep deterministic state for this item */ }
-      }
-    }finally{ hideAIProgress(); }
-    refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
-    toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
-    return;
-  }
-  // 2) Server engine (Ollama on laptop) — preferred over a fresh 3.4GB
-  //    WebLLM download; also the only option on phones/tablets.
-  if(serverOnline){
-    toast("⏳ إعادة التنظيم على السيرفر"+(srvAI?" (Ollama)":"…"));
-    showAIProgress(0.05,"⏳ الشغل بيحصل على السيرفر — استنى…");
+  const useServer = serverOnline && (srvAI || !aiReady());
+  if(useServer){
+    toast("⏳ إعادة التنظيم على السيرفر"+(srvAI?" (Ollama)":" — deterministic…"));
+    showProgress(0.05,"⏳ الشغل بيحصل على السيرفر — استنى…");
     try{
       const r=await fetch(API_BASE+"/api/reorganize",{method:"POST"});
       const j=await r.json();
       if(!j.ok) throw new Error(j.error||"rejected");
-      // indeterminate-ish progress while the job runs
       const progTimer=setInterval(()=>{
         const f=document.getElementById("aiProgFill");
         if(f) f.style.width=Math.min(95,parseFloat(f.style.width||5)+4)+"%";
@@ -2201,10 +2201,30 @@ async function aiReorganize(){
       const n=(res&&res.enriched!=null)?res.enriched:"?";
       toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر"+((res&&res.reason)?" ("+res.reason+")":""));
     }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
-    finally{ hideAIProgress(); }
+    finally{ hideProgress(); }
     return;
   }
-  // 3) Last resort: nothing available at all.
+  if(aiReady()){
+    const total=state.items.length; let n=0, changed=0;
+    showProgress(0,"🤖 AI Re-organize — 0/"+total);
+    try{
+      for(const it of state.items){
+        n++;
+        showProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+        toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+        try{
+          if(await aiEnrich(it)) changed++;
+          autoAssignSection(it);
+          it.updatedAt=now();
+          saveState(); renderAll();
+        }catch(e){ /* keep deterministic state for this item */ }
+      }
+    }finally{ hideProgress(); }
+    refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
+    toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+    return;
+  }
+  // Nothing available at all.
   toast("فعّل AI Engine أو شغّل السيرفر المحلي أولاً","err");
 }
 
@@ -2591,6 +2611,7 @@ async function gistPush(){
   // Token is used for this call only unless the user explicitly opts to store it.
   state.settings.gistToken=keep?token:""; state.settings.gistId=gistId;
   const payload={files:{"checklist_vault_data.json":{content:JSON.stringify(state)}}};
+  showProgress(0.4,"☁️ رفع إلى GitHub Gist…");
   try{
     let res;
     if(gistId){
@@ -2607,11 +2628,13 @@ async function gistPush(){
     document.getElementById("lastSync").textContent=new Date(state.settings.lastSyncedAt).toLocaleString();
     toast("☁️ تم الرفع إلى Gist");
   }catch(e){toast("فشل الرفع: "+(e.message||e),"err");}
+  finally{ setTimeout(hideProgress,900); }
 }
 async function gistPull(){
   const token=document.getElementById("gistToken").value.trim();
   const gistId=document.getElementById("gistId").value.trim()||state.settings.gistId;
   if(!token||!gistId){toast("أدخل Token و Gist ID","err");return;}
+  showProgress(0.4,"⬇ سحب من GitHub Gist…");
   try{
     const res=await fetch(`https://api.github.com/gists/${gistId}`,{headers:{Authorization:`token ${token}`}});
     if(!res.ok)throw new Error(await res.text());
@@ -2630,6 +2653,7 @@ async function gistPull(){
       toast("⬇ تم السحب من Gist");
     });
   }catch(e){toast("فشل السحب: "+(e.message||e),"err");}
+  finally{ setTimeout(hideProgress,1200); }
 }
 
 /* ---------- Reset ---------- */
