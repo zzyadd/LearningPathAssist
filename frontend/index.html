@@ -2125,6 +2125,29 @@ async function serverAIAvailable(){
   }catch(e){ return false; }
 }
 
+/* Floating progress bar for long AI passes (browser loop + server job). */
+function showAIProgress(frac,label){
+  let bar=document.getElementById("aiProgBar");
+  if(!bar){
+    bar=document.createElement("div");
+    bar.id="aiProgBar";
+    bar.style.cssText="position:fixed;bottom:0;inset-inline:0;height:6px;"+
+      "background:rgba(127,127,127,.15);z-index:9999";
+    bar.innerHTML=`<div id="aiProgFill" style="height:100%;width:0%;`+
+      `background:linear-gradient(90deg,#58a6ff,#3fb950);transition:width .3s"></div>`+
+      `<div id="aiProgLabel" style="position:absolute;top:-22px;inset-inline:0;`+
+      `text-align:center;font-size:11px;color:var(--muted)"></div>`;
+    document.body.appendChild(bar);
+  }
+  document.getElementById("aiProgFill").style.width=(frac*100)+"%";
+  document.getElementById("aiProgLabel").textContent=label||"";
+  bar.style.display="block";
+}
+function hideAIProgress(){
+  const bar=document.getElementById("aiProgBar");
+  if(bar) bar.style.display="none";
+}
+
 /* Re-run AI enrichment + re-section + re-sort across ALL items. */
 async function aiReorganize(){
   // If Ollama is reachable, prefer it — no need to trigger a fresh ~3.4GB
@@ -2136,16 +2159,20 @@ async function aiReorganize(){
   }
   if(aiReady()){
     const total=state.items.length; let n=0, changed=0;
-    for(const it of state.items){
-      n++;
-      toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
-      try{
-        if(await aiEnrich(it)) changed++;
-        autoAssignSection(it);
-        it.updatedAt=now();
-        saveState(); renderAll();
-      }catch(e){ /* keep deterministic state for this item */ }
-    }
+    showAIProgress(0,"🤖 AI Re-organize — 0/"+total);
+    try{
+      for(const it of state.items){
+        n++;
+        showAIProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+        toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
+        try{
+          if(await aiEnrich(it)) changed++;
+          autoAssignSection(it);
+          it.updatedAt=now();
+          saveState(); renderAll();
+        }catch(e){ /* keep deterministic state for this item */ }
+      }
+    }finally{ hideAIProgress(); }
     refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
     toast(`🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
     return;
@@ -2154,11 +2181,18 @@ async function aiReorganize(){
   //    WebLLM download; also the only option on phones/tablets.
   if(serverOnline){
     toast("⏳ إعادة التنظيم على السيرفر"+(srvAI?" (Ollama)":"…"));
+    showAIProgress(0.05,"⏳ الشغل بيحصل على السيرفر — استنى…");
     try{
       const r=await fetch(API_BASE+"/api/reorganize",{method:"POST"});
       const j=await r.json();
       if(!j.ok) throw new Error(j.error||"rejected");
+      // indeterminate-ish progress while the job runs
+      const progTimer=setInterval(()=>{
+        const f=document.getElementById("aiProgFill");
+        if(f) f.style.width=Math.min(95,parseFloat(f.style.width||5)+4)+"%";
+      },1500);
       const res=await pollJob(j.job_id).catch(()=>null); // may outlive poll window
+      clearInterval(progTimer);
       const sr=await fetch(API_BASE+"/api/state"); const s=await sr.json();
       if(s&&Array.isArray(s.items)){
         state=s; state.settings=Object.assign(state.settings||{},{},s.settings||{});
@@ -2167,6 +2201,7 @@ async function aiReorganize(){
       const n=(res&&res.enriched!=null)?res.enriched:"?";
       toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر"+((res&&res.reason)?" ("+res.reason+")":""));
     }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
+    finally{ hideAIProgress(); }
     return;
   }
   // 3) Last resort: nothing available at all.
