@@ -237,6 +237,7 @@
         </div>
         <div class="progress-bar"><div id="progBar" style="width:0%"></div></div>
         <div class="kpi-row" id="kpiRow"></div>
+        <div class="kpi-row" id="sysRow" style="margin-top:6px"></div>
       </div>
     </div>
     <div class="toolbar">
@@ -2393,6 +2394,32 @@ async function aiReorganize(skipIds){
   toast("فعّل AI Engine أو شغّل السيرفر المحلي أولاً","err");
 }
 
+/* ---------------- System resource cards (real-time, server-side) ---------------- */
+async function refreshSysStats(){
+  const row=document.getElementById("sysRow");
+  if(!row) return;
+  if(!serverOnline){ row.innerHTML=`<span class="kpi" style="opacity:.5">🖥 السيرفر offline</span>`; return; }
+  try{
+    const j=await (await fetch(API_BASE+"/api/system")).json();
+    const card=(icon,label,val,sub,pct,color)=>{
+      const bar=pct!=null?`<div style="height:3px;background:rgba(127,127,127,.2);border-radius:2px;margin-top:4px;overflow:hidden"><div style="height:100%;width:${Math.min(100,pct)}%;background:${color||"#58a6ff"}"></div></div>`:"";
+      return `<span class="kpi" title="${esc(label)}" style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;padding:6px 10px">`+
+        `<span style="font-size:10px;color:var(--muted)">${icon} ${esc(label)}</span>`+
+        `<span style="font-weight:700;font-size:13px">${val}</span>`+
+        (sub?`<span style="font-size:10px;color:var(--muted)">${sub}</span>`:"")+bar+`</span>`;
+    };
+    const cards=[];
+    if(j.cpu_pct!=null) cards.push(card("🖥","CPU",j.cpu_pct+"%","نواة المعالج",j.cpu_pct,j.cpu_pct>85?"#f85149":j.cpu_pct>60?"#d29922":"#3fb950"));
+    if(j.ram) cards.push(card("🧠","RAM",Math.round(j.ram.used_mb/1024*10)/10+" / "+Math.round(j.ram.total_mb/1024*10)/10+" GB",j.ram.pct+"% مستخدم",j.ram.pct,j.ram.pct>85?"#f85149":j.ram.pct>65?"#d29922":"#3fb950"));
+    if(j.gpu) cards.push(card("🎮","GPU",j.gpu.util_pct+"%",`VRAM ${Math.round(j.gpu.vram_used_mb/1024*10)/10} / ${Math.round(j.gpu.vram_total_mb/1024*10)/10} GB`,j.gpu.util_pct>85?"#f85149":j.gpu.util_pct>60?"#d29922":"#3fb950"));
+    else cards.push(card("🎮","GPU","—","لا يوجد NVIDIA / تعريف",null));
+    if(j.disk) cards.push(card("💾","Disk","فاضي "+j.disk.free_gb+" GB","من "+j.disk.total_gb+" GB",null));
+    if(j.jobs) cards.push(card("📥","Jobs",(j.jobs.queued+j.jobs.running)+" نشط",`queued ${j.jobs.queued} · running ${j.jobs.running} · failed ${j.jobs.failed}`,null,"#bc8cff"));
+    if(j.db_size_mb!=null) cards.push(card("🗄️","DB",j.db_size_mb+" MB","قاعدة البيانات",null));
+    row.innerHTML=cards.join("");
+  }catch(e){ /* keep last values */ }
+}
+
 /* ---------------- Knowledge Graph ----------------
    Nodes: roadmap/favorite items, trusted creators, watchlist topics,
    shared tags and subjects. Edges: item↔tag, item↔subject, item↔creator,
@@ -3077,6 +3104,7 @@ function resetSeed(){
   updateAIButtons();
   if(serverOnline) processPendingItems();  // laptop picks up mobile captures
   resumeOps();  // re-attach to anything that was running when the page reloaded
+  refreshSysStats(); setInterval(refreshSysStats,3000);  // live resource cards
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.

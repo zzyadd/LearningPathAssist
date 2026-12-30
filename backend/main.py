@@ -38,7 +38,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, folder_sync, packs, workers
 from .api import (catalog, export, health, ingest, jobs, packs as packs_api,
-                  search as search_api, state as state_api, sync)
+                  search as search_api, state as state_api, sync, system)
 
 app = FastAPI(title="AutoChecklist Engine", version="2.0")
 app.add_middleware(
@@ -80,7 +80,7 @@ async def _shutdown():
 # ---------------------------------------------------------------------------
 for _r in (health.router, state_api.router, ingest.router, jobs.router,
            catalog.router, packs_api.router, search_api.router,
-           sync.router, export.router):
+           sync.router, export.router, system.router):
     app.include_router(_r)
 
 
