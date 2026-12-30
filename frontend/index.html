@@ -2160,6 +2160,7 @@ async function aiEnrich(item){
     [...links,...subs].forEach(s=>{const k=(s.urlOrPath||s.title).toLowerCase();if(!seen.has(k)){seen.add(k);final.push(s);}});
     if(final.length) item.checklist=final;
   }
+  item.aiEnriched=true;   // durable marker — future re-organizes skip this node
   return true;
 }
 
@@ -2358,26 +2359,33 @@ async function aiReorganize(skipIds){
         saveState(); renderAll();
       }
       const n=(res&&res.enriched!=null)?res.enriched:"?";
-      toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر"+((res&&res.reason)?" ("+res.reason+")":""));
+      const sk=(res&&res.skipped)?" · "+res.skipped+" محفوظ":"";
+      toast("🤖 تم إعادة التنظيم على السيرفر — "+n+" عنصر جديد بالـ AI"+sk+((res&&res.reason)?" ("+res.reason+")":""));
     }catch(e){ toast("فشلت إعادة التنظيم: "+(e.message||e),"err"); }
     finally{ if(opId)endOp(opId); hideProgress(); }
     return;
   }
   if(aiReady()){
-    const total=state.items.length; let n=0, changed=0;
+    const total=state.items.length; let n=0, changed=0, skipped=0;
     const opId=beginOp({kind:"aireorg",doneIds:[],total,
       label:"🤖 AI Re-organize — 0/"+total});
     showProgress(0,"🤖 AI Re-organize — 0/"+total);
     try{
       for(const it of state.items){
         n++;
-        if(skip.has(it.id)){ showProgress(n/total,`🤖 AI: ${n}/${total} — تخطّي (اتعمل قبل كده)`); continue; }
+        // Cheap pass on EVERY node: re-section + resort from the stored
+        // properties (tags/subject/level/priority) — no LLM needed.
+        autoAssignSection(it);
+        // Expensive pass ONLY for nodes never AI-processed (or resumed
+        // mid-run). Everything already tagged/enriched is skipped — its
+        // properties are already known and persisted.
+        const needsAI=!skip.has(it.id)&&!(it.aiEnriched||it.summary);
+        if(!needsAI){ skipped++; showProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,30)} ✓ محفوظ`); continue; }
         if(aiAbortRun) break;
         showProgress(n/total,`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
         toast(`🤖 AI: ${n}/${total} — ${it.title.slice(0,45)}`);
         try{
-          if(await aiEnrich(it)) changed++;
-          autoAssignSection(it);
+          if(await aiEnrich(it)){ changed++; autoAssignSection(it); }
           it.updatedAt=now();
           const op=(state.activeOps||[]).find(x=>x.id===opId);
           if(op){ op.doneIds.push(it.id); saveState(); }
@@ -2387,7 +2395,7 @@ async function aiReorganize(skipIds){
     }finally{ endOp(opId); hideProgress(); }
     refreshAllPriorities(); saveState(); renderAll(); updateAIButtons();
     toast(aiAbortRun?"⏹ تم إيقاف AI Re-organize — العناصر المعالجة محفوظة":
-      `🤖 تم إعادة التنظيم — ${changed}/${total} عنصر بالـ AI`);
+      `🤖 إعادة التنظيم — ${changed} عنصر جديد بالـ AI · ${skipped} محفوظ (sorting على الخصائص الموجودة)`);
     return;
   }
   // Nothing available at all.

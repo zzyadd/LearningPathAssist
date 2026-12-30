@@ -188,6 +188,10 @@ def _process_claimed(jid):
                 if _is_cancelled(jid):
                     cancelled = True
                     break
+                # Incremental: nodes already AI-processed keep their
+                # properties — only NEW/unprocessed items pay the LLM cost.
+                if it.get("aiEnriched"):
+                    continue
                 if not llm.llm_enabled(state):
                     break
                 try:
@@ -217,8 +221,10 @@ def _process_claimed(jid):
                         result={"enriched": done, "total": len(items),
                                 "cancelled": True})
                 return
-            # ---- LLM section planner: cluster items into named phases ----
-            groups = llm.llm_plan_sections(items)
+            # ---- LLM section planner: only when NEW items were enriched.
+            # When everything is already processed, re-organize degrades to a
+            # cheap deterministic resort on the stored properties — no LLM. ----
+            groups = llm.llm_plan_sections(items) if done else None
             if groups:
                 secs = state.setdefault("sections", [])
                 planned = []   # (sec, [group tags]) in planner order
@@ -255,9 +261,18 @@ def _process_claimed(jid):
                         it["sectionId"] = best_sec["id"]
                         it["updatedAt"] = now_iso()
                 save_state(state)
+            elif not done:
+                # Nothing new to enrich — resort on existing tags/properties.
+                for it in items:
+                    sid, _ = suggest_section(state, it)
+                    if sid:
+                        it["sectionId"] = sid
+                    refresh_priority(it)
+                    it["updatedAt"] = now_iso()
             save_state(state)
             set_job(jid, "done",
-                    result={"enriched": done, "total": len(items),
+                    result={"enriched": done, "skipped": len(items) - done,
+                            "total": len(items),
                             "sections": len(groups or [])})
             return
 

@@ -181,7 +181,8 @@ def apply_llm_result(item, res):
              "done": False}
             for c in res["checklist"]
         ]
-    return True
+    item["aiEnriched"] = True   # durable marker: this node's AI pass is done —
+    return True                 # future re-organizes skip it (sorting only)
 
 
 def llm_plan_sections(items):
