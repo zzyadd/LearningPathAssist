@@ -2,6 +2,7 @@
 
 import os
 import re
+import urllib.parse
 
 from . import extractors, llm
 from .db import get_state
@@ -81,6 +82,43 @@ def build_checklist(platform, rtype, insp: extractors.InspectResult,
     return subs
 
 
+def _item_description(insp):
+    """Short human-readable description shown under the item title."""
+    d = (insp.description or "").strip()
+    if d:
+        return re.sub(r"\s+", " ", d)[:400]
+    # fall back to a cleaned snippet of extracted text (skip transcripts —
+    # they start mid-sentence and read badly as a description)
+    t = (insp.extra_text or "").strip()
+    if t and insp.confidence == "high" and len(t) < 3000:
+        return re.sub(r"\s+", " ", t)[:300]
+    return ""
+
+
+def _build_links(platform, item, insp=None):
+    """Labeled link buttons for the card: primary resource + discovered
+    outbound links. Gemini-roadmap style — every source is one click away."""
+    links = []
+    u = item.get("urlOrPath", "")
+    if u.startswith("http"):
+        label = {"YouTube": "▶ Watch", "GitHub": "🐙 Open Repo",
+                 "Udemy": "🎓 Course", "Coursera": "🎓 Course",
+                 "Reddit": "👽 Open Post"}.get(platform, "🔗 Open")
+        links.append({"label": label, "url": u})
+    for lu in (insp.outbound_links if insp else []) or []:
+        try:
+            host = urllib.parse.urlsplit(lu).netloc.replace("www.", "")
+        except Exception:
+            host = "link"
+        links.append({"label": f"🔗 {host or 'link'}", "url": lu})
+    seen, out = set(), []
+    for l in links:
+        if l["url"] not in seen:
+            seen.add(l["url"])
+            out.append(l)
+    return out[:10]
+
+
 def find_duplicate(state, url_or_path):
     n = normalize_url(url_or_path or "")
     if not n:
@@ -146,6 +184,8 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         "priorityLevel": "P4 Low",
         "manualPriorityBoost": max(-20, min(20, payload.get("priority_boost") or 0)),
         "notes": notes,
+        "description": _item_description(insp),
+        "links": [],   # filled below once urlOrPath/platform are final
         "rawPostText": manual_text,
         "checklist": checklist,
         "checklistAuto": True,   # auto-generated → safe to rebuild on reprocess
@@ -167,6 +207,7 @@ def ingest_payload(payload, insp: extractors.InspectResult,
         except Exception:
             pass
 
+    item["links"] = _build_links(platform, item, insp)
     refresh_priority(item)
 
     # ---- dedupe ----
@@ -221,6 +262,10 @@ def reprocess_item(item, insp: extractors.InspectResult):
     if insp.confidence in ("high", "low"):
         item["confidence"] = insp.confidence
     item["pendingProcess"] = False
+    if not item.get("description"):
+        item["description"] = _item_description(insp)
+    item["links"] = _build_links(
+        item.get("platform", ""), item, insp)
     if item.get("checklistAuto", True):
         platform, rtype, _ = detect_platform_type(
             item.get("urlOrPath") or item.get("title", ""))

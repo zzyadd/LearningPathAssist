@@ -389,7 +389,9 @@
       <div class="warn-banner hidden" id="eiDupWarn"></div>
       <div class="form-grid">
         <div class="field full"><label>العنوان *</label><input id="eiTitle"></div>
+        <div class="field full"><label>الوصف المختصر (سطر يوضح هو إيه)</label><input id="eiDesc" placeholder="مثال: أساسيات الحاويات والشبكات"></div>
         <div class="field full"><label>الرابط / المسار</label><input id="eiUrl" dir="ltr" style="text-align:left"></div>
+        <div class="field full"><label>روابط إضافية — زرار لكل رابط (سطر لكل واحد: <code>التسمية | الرابط</code>)</label><textarea id="eiLinks" dir="ltr" style="text-align:left;font-size:12px;min-height:60px" placeholder="مشاهدة الكورس | https://...&#10;فتح الريبو | https://github.com/..."></textarea></div>
         <div class="field"><label>المنصة</label><select id="eiPlatform"></select></div>
         <div class="field"><label>نوع المورد</label><select id="eiType"></select></div>
         <div class="field"><label>القسم</label><select id="eiSection"></select></div>
@@ -431,6 +433,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="exportJSON()">⬇ Export JSON Backup</button>
         <label class="btn" style="cursor:pointer">⬆ Import JSON Backup<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
+        <label class="btn" style="cursor:pointer" title="استيراد خطة دراسة جاهزة (study_roadmap.html أو JSON بنفس الشكل)">📥 Import Study Roadmap<input type="file" accept=".html,.htm,.json" class="hidden" onchange="importRoadmapFile(event)"></label>
       </div>
       <hr class="sep">
       <div style="font-size:13px;font-weight:700">📂 مجلد Syncthing — المزامنة الموصى بها</div>
@@ -1121,8 +1124,8 @@ function renderItem(it){
       <input type="checkbox" class="check ${c.done?'':''}" ${c.done?'checked':''} onchange="toggleSub('${it.id}','${c.id}')">
       <span class="sub-title ${c.done?'done':''}" onclick="toggleSub('${it.id}','${c.id}')">
         ${esc(c.title)}
-        ${c.urlOrPath?` <a href="#" onclick="event.preventDefault();copyText('${esc(c.urlOrPath)}')" dir="ltr">🔗</a>`:""}
       </span>
+      ${c.urlOrPath?`<a class="btn sm" href="${esc(c.urlOrPath)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="فتح الرابط">🔗</a>`:""}
       <span class="sub-type">${esc(c.subType||"Task")}</span>
       ${c.subType==="Extracted Link"?`<button class="btn sm" onclick="promoteSub('${it.id}','${idx}')" title="Promote to Roadmap Card">⬆ Promote</button>`:""}
       <button class="btn sm icon" onclick="deleteSub('${it.id}','${c.id}')" title="Delete sub-item">✕</button>
@@ -1133,6 +1136,11 @@ function renderItem(it){
         ? `<button class="btn sm" onclick="copyText('${esc(it.urlOrPath)}')">📋 Copy Path</button>`
         : `<a class="btn sm" href="${esc(it.urlOrPath)}" target="_blank" rel="noopener">🔗 Open ↗</a>`)
     : "";
+  // Labeled link buttons (Gemini-roadmap style): primary resource +
+  // discovered outbound links — every source is one click away.
+  const linkBtns = (it.links&&it.links.length)
+    ? it.links.map(l=>`<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">${esc(l.label||"Open")}</a>`).join("")
+    : actionLink;
   return `<div class="item-card" data-item="${it.id}">
     <div class="item-top">
       <input type="checkbox" class="check ${p.done>0&&p.done<p.total?'indeterminate':''}" ${p.done===p.total&&p.total>0?'checked':''}
@@ -1141,6 +1149,7 @@ function renderItem(it){
         <div class="item-title-row">
           <span class="item-title">${titleHtml}</span>
         </div>
+        ${it.description?`<div style="font-size:12.5px;color:var(--muted);margin:2px 0 6px;line-height:1.5">${esc(it.description)}</div>`:""}
         <div class="badges">
           <span class="badge plat">${esc(it.platform)}</span>
           <span class="badge type">${esc(it.resourceType)}</span>
@@ -1158,8 +1167,8 @@ function renderItem(it){
         <div class="item-progress">
           <div class="mini-bar"><div style="width:${p.pct}%"></div></div>
           <span style="font-size:11px;color:var(--muted)">${p.done}/${p.total} · ${p.pct}%</span>
-          ${actionLink}
         </div>
+        ${linkBtns?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">${linkBtns}</div>`:""}
         ${it.rawPostText?`<details class="adv"><summary>📝 النص الخام للمنشور</summary><div class="raw-post">${esc(it.rawPostText)}</div></details>`:""}
       </div>
       <div class="item-actions">
@@ -1484,7 +1493,9 @@ function openEditItem(id){
   const it=state.items.find(i=>i.id===id); if(!it)return;
   document.getElementById("eiId").value=id;
   document.getElementById("eiTitle").value=it.title;
+  document.getElementById("eiDesc").value=it.description||"";
   document.getElementById("eiUrl").value=it.urlOrPath||"";
+  document.getElementById("eiLinks").value=(it.links||[]).map(l=>`${l.label||"Open"} | ${l.url}`).join("\n");
   fillSelect("eiPlatform",PLATFORMS,it.platform);
   fillSelect("eiType",TYPES,it.resourceType);
   const sel=document.getElementById("eiSection");
@@ -1522,7 +1533,16 @@ function addEditSubItem(){
 function submitEditItem(){
   const it=state.items.find(i=>i.id===document.getElementById("eiId").value); if(!it)return;
   it.title=document.getElementById("eiTitle").value.trim()||it.title;
+  it.description=document.getElementById("eiDesc").value.trim();
   it.urlOrPath=document.getElementById("eiUrl").value.trim();
+  it.links=document.getElementById("eiLinks").value.split("\n").map(ln=>{
+    const parts=ln.split("|").map(x=>x.trim()).filter(Boolean);
+    if(!parts.length)return null;
+    const url=/^https?:\/\//i.test(parts[parts.length-1])?parts.pop():"";
+    if(!url)return null;
+    const label=parts.join(" | ")||"Open";
+    return {label,url};
+  }).filter(Boolean);
   it.platform=document.getElementById("eiPlatform").value;
   it.resourceType=document.getElementById("eiType").value;
   it.sectionId=document.getElementById("eiSection").value;
@@ -1950,6 +1970,82 @@ function importJSON(ev){
     }catch(e){toast("ملف JSON غير صالح","err");}
   };
   r.readAsText(f); ev.target.value="";
+}
+
+/* ---------- Study Roadmap import (Gemini-schema HTML/JSON) ----------
+   Accepts study_roadmap.html files (extracts DEFAULT_DATA) or a plain JSON
+   array / {sections:[...]} in the same shape:
+   [{title, desc, items:[{title, meta, links:[{label,url}], checked, note}]}]
+   Sections are matched by title (reused if exists); items are APPENDED —
+   nothing existing is overwritten. */
+function _unescapeHtml(s){
+  return String(s||"").replace(/&amp;/g,"&").replace(/&lt;/g,"<")
+    .replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+}
+function importRoadmapFile(ev){
+  const f=ev.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const txt=r.result;
+      let secs=null;
+      const m=txt.match(/DEFAULT_DATA\s*=\s*(\[[\s\S]*?\])\s*;/);
+      if(m){
+        // JS array literal inside the HTML — eval it (local file, trusted)
+        secs=new Function("return "+m[1])();
+      }else{
+        const data=JSON.parse(txt);
+        secs=Array.isArray(data)?data:(data.sections||data.roadmap||null);
+      }
+      if(!Array.isArray(secs)) throw new Error("unrecognized roadmap format");
+      let added=0, secCount=0;
+      secs.forEach(sec=>{
+        if(!sec||!sec.title)return; secCount++;
+        let s=state.sections.find(x=>x.title===_unescapeHtml(sec.title));
+        if(!s){
+          const max=Math.max(0,...state.sections.map(x=>x.order));
+          s={id:uid("sec"),title:_unescapeHtml(sec.title),
+             desc:_unescapeHtml(sec.desc||""),collapsed:false,order:max+1};
+          state.sections.push(s);
+        }
+        (sec.items||[]).forEach(it=>{
+          if(!it||!it.title)return;
+          const links=(Array.isArray(it.links)?it.links:[])
+            .filter(l=>l&&l.url)
+            .map(l=>({label:_unescapeHtml(l.label||"Open"),url:l.url}));
+          const firstUrl=links.length?links[0].url:(it.url||"");
+          const det=detectPlatformAndType(firstUrl||it.title);
+          const corpus=[it.title,it.meta,it.note,firstUrl,
+                        links.map(l=>l.url).join(" ")].join(" ");
+          const tags=autoTags(corpus);
+          const hasTech=tags.some(t=>TECH_PILLARS.includes(t));
+          const hasBiz=tags.some(t=>BUSINESS_DOMAINS.includes(t));
+          const ni={
+            id:uid("item"),sectionId:s.id,
+            title:_unescapeHtml(it.title).slice(0,200),
+            urlOrPath:firstUrl||"",
+            platform:det.platform,
+            resourceType:det.resourceType==="Web"?"Video":det.resourceType,
+            category:hasTech&&hasBiz?"Business Domain":hasBiz?"Business Domain":hasTech?"Core Tech":"General",
+            tags:tags.slice(0,8),
+            status:it.checked?"Done":"Inbox",
+            effort:"30m",priorityScore:0,priorityLevel:"P4 Low",
+            manualPriorityBoost:0,
+            notes:_unescapeHtml(it.note||""),
+            description:_unescapeHtml(it.meta||""),
+            links:links,
+            rawPostText:"",checklist:[],checklistAuto:true,
+            createdAt:now(),updatedAt:now()};
+          refreshPriority(ni);
+          state.items.push(ni); added++;
+        });
+      });
+      saveState(); renderAll();
+      toast(`✅ تم استيراد ${added} مورد في ${secCount} قسم — متزامنين مع كل الأجهزة`);
+    }catch(e){ toast("فشل استيراد الخطة: "+(e.message||e),"err"); }
+    ev.target.value="";
+  };
+  r.readAsText(f);
 }
 function exportMarkdown(){
   let md="# ChecklistVault Export\n\n";
