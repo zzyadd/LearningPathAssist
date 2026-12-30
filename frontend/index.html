@@ -488,6 +488,7 @@
         <button class="btn" onclick="exportJSON()">⬇ Export JSON Backup</button>
         <label class="btn" style="cursor:pointer">⬆ Import JSON Backup<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
         <label class="btn" style="cursor:pointer" title="استيراد خطة دراسة أو bookmarks المتصفح (study_roadmap.html / bookmarks.html / JSON)">📥 Import Roadmap / Bookmarks<input type="file" accept=".html,.htm,.json" class="hidden" onchange="importRoadmapFile(event)"></label>
+        <button class="btn" id="btnClearJobs" onclick="clearFailedJobs()" title="مسح jobs الفاشلة من سجل السيرفر">🧹 Clear failed jobs</button>
       </div>
       <hr class="sep">
       <div style="font-size:13px;font-weight:700">📂 مجلد Syncthing — المزامنة الموصى بها</div>
@@ -3099,6 +3100,15 @@ async function exportObsidian(){
     if(!j.ok) throw new Error(j.error||"export failed");
     toast(`📝 تم التصدير — ${j.files} ملف في ${j.path}`);
   }catch(e){ toast("فشل التصدير: "+(e.message||e),"err"); }
+}
+async function clearFailedJobs(){
+  if(!serverOnline){toast("السيرفر غير متاح","err");return;}
+  try{
+    const r=await fetch(API_BASE+"/api/jobs/clear-failed",{method:"POST"});
+    const j=await r.json();
+    toast(j.ok?("🧹 تم مسح "+(j.cleared||0)+" job فاشلة"):"فشل المسح","err");
+    refreshSysStats();
+  }catch(e){ toast("فشل المسح: "+(e.message||e),"err"); }
 }
 async function gistPush(){
   const token=document.getElementById("gistToken").value.trim();

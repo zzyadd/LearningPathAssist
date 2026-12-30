@@ -37,6 +37,16 @@ def api_job(job_id: str):
     return out
 
 
+@router.post("/api/jobs/clear-failed")
+def api_clear_failed():
+    """Delete terminal failed/error job rows — housekeeping for the queue
+    history shown in the Jobs card. Running/queued/done jobs are untouched."""
+    with db.db() as c:
+        cur = c.execute("DELETE FROM jobs WHERE status IN ('failed','error')")
+        n = cur.rowcount
+    return {"ok": True, "cleared": n}
+
+
 @router.post("/api/jobs/{job_id}/cancel")
 def api_cancel_job(job_id: str):
     """Cooperatively cancel a queued/running job. The worker checks the flag
