@@ -433,7 +433,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="exportJSON()">⬇ Export JSON Backup</button>
         <label class="btn" style="cursor:pointer">⬆ Import JSON Backup<input type="file" accept=".json" class="hidden" onchange="importJSON(event)"></label>
-        <label class="btn" style="cursor:pointer" title="استيراد خطة دراسة جاهزة (study_roadmap.html أو JSON بنفس الشكل)">📥 Import Study Roadmap<input type="file" accept=".html,.htm,.json" class="hidden" onchange="importRoadmapFile(event)"></label>
+        <label class="btn" style="cursor:pointer" title="استيراد خطة دراسة أو bookmarks المتصفح (study_roadmap.html / bookmarks.html / JSON)">📥 Import Roadmap / Bookmarks<input type="file" accept=".html,.htm,.json" class="hidden" onchange="importRoadmapFile(event)"></label>
       </div>
       <hr class="sep">
       <div style="font-size:13px;font-weight:700">📂 مجلد Syncthing — المزامنة الموصى بها</div>
@@ -2049,12 +2049,129 @@ function _unescapeHtml(s){
   return String(s||"").replace(/&amp;/g,"&").replace(/&lt;/g,"<")
     .replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'");
 }
+/* Convert [{title,desc,items:[{title,meta,links,checked,note,tags,pending}]}]
+   into state.sections + state.items. Append-only — existing data untouched. */
+function applyImportedSections(secs){
+  let added=0, secCount=0;
+  secs.forEach(sec=>{
+    if(!sec||!sec.title)return; secCount++;
+    let s=state.sections.find(x=>x.title===_unescapeHtml(sec.title));
+    if(!s){
+      const max=Math.max(0,...state.sections.map(x=>x.order));
+      s={id:uid("sec"),title:_unescapeHtml(sec.title),
+         desc:_unescapeHtml(sec.desc||""),collapsed:false,order:max+1};
+      state.sections.push(s);
+    }
+    (sec.items||[]).forEach(it=>{
+      if(!it||!it.title)return;
+      const links=(Array.isArray(it.links)?it.links:[])
+        .filter(l=>l&&l.url)
+        .map(l=>({label:_unescapeHtml(l.label||"Open"),url:l.url}));
+      const firstUrl=links.length?links[0].url:(it.url||"");
+      const det=detectPlatformAndType(firstUrl||it.title);
+      const corpus=[it.title,it.meta,it.note,firstUrl,
+                    links.map(l=>l.url).join(" ")].join(" ");
+      const tags=[...new Set([...autoTags(corpus),...(it.tags||[])])];
+      const hasTech=tags.some(t=>TECH_PILLARS.includes(t));
+      const hasBiz=tags.some(t=>BUSINESS_DOMAINS.includes(t));
+      const ni={
+        id:uid("item"),sectionId:s.id,
+        title:_unescapeHtml(it.title).slice(0,200),
+        urlOrPath:firstUrl||"",
+        platform:det.platform,
+        resourceType:det.resourceType==="Web"?"Video":det.resourceType,
+        category:hasTech&&hasBiz?"Business Domain":hasBiz?"Business Domain":hasTech?"Core Tech":"General",
+        tags:tags.slice(0,8),
+        status:it.checked?"Done":"Inbox",
+        effort:"30m",priorityScore:0,priorityLevel:"P4 Low",
+        manualPriorityBoost:0,
+        notes:_unescapeHtml(it.note||""),
+        description:_unescapeHtml(it.meta||""),
+        links:links,
+        pendingProcess:!!it.pending,
+        rawPostText:"",checklist:[],checklistAuto:true,
+        createdAt:now(),updatedAt:now()};
+      refreshPriority(ni);
+      state.items.push(ni); added++;
+    });
+  });
+  saveState(); renderAll();
+  return {added,secCount};
+}
+
+/* ---------- Browser Bookmarks import (Netscape bookmark HTML) ----------
+   Chrome/Edge: ⋮ → Bookmarks → Export → bookmarks.html.
+   Folder structure becomes sections; each <A> becomes an item with its
+   TAGS attribute as tags and <DD> description as the item description.
+   Imported links are flagged pendingProcess so the laptop backend runs
+   the full extraction+AI pipeline on each one. */
+function importBookmarksText(txt){
+  const doc=new DOMParser().parseFromString(txt,"text/html");
+  const groups=new Map();   // sectionTitle -> items[]
+  const rootItems=[];
+  function addItem(folderTitle,it){
+    const key=folderTitle||"Imported Bookmarks";
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(it);
+  }
+  function readDesc(dt){
+    // <DD> usually follows the <DT><A> as a sibling
+    let n=dt.nextElementSibling;
+    if(n&&n.tagName==="DD") return n.textContent.trim();
+    const dd=dt.querySelector("dd");
+    return dd?dd.textContent.trim():"";
+  }
+  function walkDL(dl,folderPath){
+    const kids=[...dl.children];
+    for(let i=0;i<kids.length;i++){
+      const el=kids[i];
+      if(el.tagName!=="DT") continue;
+      const h3=el.querySelector("h3");
+      if(h3){
+        // folder: its contents live in the NEXT <DL> sibling
+        let sub=null;
+        for(let j=i+1;j<kids.length;j++){
+          if(kids[j].tagName==="DL"){sub=kids[j];break;}
+          if(kids[j].tagName==="DT") break;
+        }
+        const name=(folderPath?folderPath+" / ":"")+h3.textContent.trim();
+        if(sub) walkDL(sub,name);
+        continue;
+      }
+      const a=el.querySelector("a[href]");
+      if(!a) continue;
+      const url=a.getAttribute("href")||"";
+      if(!/^https?:/i.test(url)) continue;   // skip javascript:/place:
+      const title=(a.textContent||"").trim()||url;
+      const tags=(a.getAttribute("tags")||"").split(",").map(t=>t.trim()).filter(Boolean);
+      addItem(folderPath,{title,meta:readDesc(el),
+        links:[{label:"Open",url}],note:"",tags,pending:true});
+    }
+  }
+  // top-level DLs only (nested ones are consumed by walkDL recursion)
+  const allDLs=[...doc.querySelectorAll("dl")];
+  const topDLs=allDLs.filter(dl=>!dl.parentElement||dl.parentElement.tagName!=="DL");
+  (topDLs.length?topDLs:allDLs.slice(0,1)).forEach(dl=>walkDL(dl,""));
+  const secs=[...groups.entries()].map(([title,items])=>({title,desc:"",items}));
+  if(!secs.length) throw new Error("no bookmarks found in file");
+  return secs;
+}
+
 function importRoadmapFile(ev){
   const f=ev.target.files[0]; if(!f)return;
   const r=new FileReader();
   r.onload=()=>{
     try{
       const txt=r.result;
+      // Auto-detect: Netscape bookmark export → bookmark importer
+      if(/NETSCAPE-Bookmark|<DT><A[\s>]|<H3[\s>]/i.test(txt.slice(0,3000))){
+        const secs=importBookmarksText(txt);
+        const res=applyImportedSections(secs);
+        const pend=state.items.filter(i=>i.pendingProcess).length;
+        toast(`🔖 تم استيراد ${res.added} bookmark في ${res.secCount} قسم`+
+          (pend?` — ${pend} عنصر بيتعالج على السيرفر أوتوماتيك`:""));
+        ev.target.value=""; return;
+      }
       let secs=null;
       const m=txt.match(/DEFAULT_DATA\s*=\s*(\[[\s\S]*?\])\s*;/);
       if(m){
@@ -2065,51 +2182,9 @@ function importRoadmapFile(ev){
         secs=Array.isArray(data)?data:(data.sections||data.roadmap||null);
       }
       if(!Array.isArray(secs)) throw new Error("unrecognized roadmap format");
-      let added=0, secCount=0;
-      secs.forEach(sec=>{
-        if(!sec||!sec.title)return; secCount++;
-        let s=state.sections.find(x=>x.title===_unescapeHtml(sec.title));
-        if(!s){
-          const max=Math.max(0,...state.sections.map(x=>x.order));
-          s={id:uid("sec"),title:_unescapeHtml(sec.title),
-             desc:_unescapeHtml(sec.desc||""),collapsed:false,order:max+1};
-          state.sections.push(s);
-        }
-        (sec.items||[]).forEach(it=>{
-          if(!it||!it.title)return;
-          const links=(Array.isArray(it.links)?it.links:[])
-            .filter(l=>l&&l.url)
-            .map(l=>({label:_unescapeHtml(l.label||"Open"),url:l.url}));
-          const firstUrl=links.length?links[0].url:(it.url||"");
-          const det=detectPlatformAndType(firstUrl||it.title);
-          const corpus=[it.title,it.meta,it.note,firstUrl,
-                        links.map(l=>l.url).join(" ")].join(" ");
-          const tags=autoTags(corpus);
-          const hasTech=tags.some(t=>TECH_PILLARS.includes(t));
-          const hasBiz=tags.some(t=>BUSINESS_DOMAINS.includes(t));
-          const ni={
-            id:uid("item"),sectionId:s.id,
-            title:_unescapeHtml(it.title).slice(0,200),
-            urlOrPath:firstUrl||"",
-            platform:det.platform,
-            resourceType:det.resourceType==="Web"?"Video":det.resourceType,
-            category:hasTech&&hasBiz?"Business Domain":hasBiz?"Business Domain":hasTech?"Core Tech":"General",
-            tags:tags.slice(0,8),
-            status:it.checked?"Done":"Inbox",
-            effort:"30m",priorityScore:0,priorityLevel:"P4 Low",
-            manualPriorityBoost:0,
-            notes:_unescapeHtml(it.note||""),
-            description:_unescapeHtml(it.meta||""),
-            links:links,
-            rawPostText:"",checklist:[],checklistAuto:true,
-            createdAt:now(),updatedAt:now()};
-          refreshPriority(ni);
-          state.items.push(ni); added++;
-        });
-      });
-      saveState(); renderAll();
-      toast(`✅ تم استيراد ${added} مورد في ${secCount} قسم — متزامنين مع كل الأجهزة`);
-    }catch(e){ toast("فشل استيراد الخطة: "+(e.message||e),"err"); }
+      const res=applyImportedSections(secs);
+      toast(`✅ تم استيراد ${res.added} مورد في ${res.secCount} قسم — متزامنين مع كل الأجهزة`);
+    }catch(e){ toast("فشل الاستيراد: "+(e.message||e),"err"); }
     ev.target.value="";
   };
   r.readAsText(f);
