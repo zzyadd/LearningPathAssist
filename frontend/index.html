@@ -249,7 +249,6 @@
       <button class="btn hidden" id="btnPending" onclick="processPendingItems()" title="عناصر محفوظة من الموبايل بتستنى المعالجة على السيرفر"></button>
       <button class="btn" onclick="exportMarkdown()">⬇ Export Markdown</button>
       <button class="btn" onclick="exportHTMLSnapshot()">⬇ Export HTML Snapshot</button>
-      <button class="btn danger" onclick="resetSeed()">↺ Reset to Seed Data</button>
     </div>
   </div>
 </header>
@@ -799,21 +798,61 @@ const TAG_DICT = {
 const TECH_PILLARS = ["AI","Data Science","Data Engineering","Analytics"];
 const BUSINESS_DOMAINS = ["Supply Chain","Finance","Management","Operations"];
 
+/* Domain Packs — client-side mirror of backend/packs.py so packs work
+   WITHOUT the server too. Keywords only ADD to existing tags. */
+const PACK_KEYWORDS = {
+  "supply-chain": {
+    "Supply Chain": ["procurement","freight","customs","hs code","landed cost","safety stock","eoq","material requirements planning","mrp","wms","tms","3pl","fourth party logistics","4pl","demand forecast","port congestion","bullwhip","vendor managed inventory","vmi","cross dock","last mile delivery","cold chain","harmonized"],
+    "Operations": ["erp","sap","oracle","workforce planning","capacity planning","sla","kpi dashboard","continuous improvement","kaizen","oee","total productive maintenance","tpm"],
+    "Analytics": ["control tower","otd","perfect order","inventory turns","fill rate","forecast accuracy"]
+  },
+  "finance-bi": {
+    "Finance": ["ifrs","gaap","npv","irr","wacc","ebitda","ebit","capex","opex","balance sheet","income statement","cash flow statement","working capital","days sales outstanding","dso","accounts payable","accounts receivable","fp&a","budgeting","forecasting revenue","audit"],
+    "Analytics": ["power bi","tableau","looker","dax","power query","cohort analysis","retention","churn","unit economics","ltv","cac","arr","mrr","sql reporting","semantic layer","olap","data visualization best practices"],
+    "Data Engineering": ["elt","data mesh","data vault","star schema","fact table","dimension table"]
+  },
+  "ai-data": {
+    "AI": ["llm","rag","fine-tune","finetune","lora","qlora","vector database","embeddings","langchain","llamaindex","agents","tool use","prompt engineering","guardrails","evals","llmops","multimodal","ragas","chunking","reranking","semantic search","ollama","vllm","onnx"],
+    "Data Engineering": ["spark","kafka","airflow","dbt","etl","elt","snowflake","bigquery","databricks","redshift","clickhouse","duckdb","delta lake","iceberg","kafka connect","flink","beam","data pipeline","streaming","cdc","debezium","great expectations","mlops","feature store","feast"],
+    "Data Science": ["pytorch","tensorflow","scikit-learn","xgboost","lightgbm","feature engineering","hyperparameter","cross validation","time series","prophet","anomaly detection","recommendation","nlp","computer vision"]
+  }
+};
+const BUILTIN_PACKS = [
+  {id:"general",name:"General (default)"},
+  {id:"supply-chain",name:"Supply Chain & Operations"},
+  {id:"finance-bi",name:"Finance & BI"},
+  {id:"ai-data",name:"AI & Data Engineering"}
+];
+function activePackId(){ return (state.settings&&state.settings.activePack)||"general"; }
+function tagDict(){
+  const pk = PACK_KEYWORDS[activePackId()];
+  if(!pk) return TAG_DICT;
+  const out={};
+  for(const t in TAG_DICT) out[t]=TAG_DICT[t].slice();
+  for(const t in pk){
+    if(!out[t]) continue;
+    pk[t].forEach(k=>{ if(!out[t].includes(k)) out[t].push(k); });
+  }
+  return out;
+}
+
 function autoTags(text){
   const t = " "+(text||"").toLowerCase()+" ";
   const tags=[];
-  for(const tag in TAG_DICT){
-    if(TAG_DICT[tag].some(k=>t.includes(k))) tags.push(tag);
+  const td=tagDict();
+  for(const tag in td){
+    if(td[tag].some(k=>t.includes(k))) tags.push(tag);
   }
   return tags;
 }
 function computePriority(item){
   const text = [item.title,item.urlOrPath,item.notes,item.rawPostText,(item.tags||[]).join(" ")].join(" ").toLowerCase();
   // Per-category caps: tech subtotal ≤50, business subtotal ≤35.
+  const td=tagDict();
   let techScore=0, bizScore=0, techHit=false, bizHit=false;
-  for(const tag of TECH_PILLARS){ if(TAG_DICT[tag].some(k=>text.includes(k))){techScore+=30;techHit=true;} }
+  for(const tag of TECH_PILLARS){ if(td[tag].some(k=>text.includes(k))){techScore+=30;techHit=true;} }
   techScore=Math.min(techScore,50);
-  for(const tag of BUSINESS_DOMAINS){ if(TAG_DICT[tag].some(k=>text.includes(k))){bizScore+=25;bizHit=true;} }
+  for(const tag of BUSINESS_DOMAINS){ if(td[tag].some(k=>text.includes(k))){bizScore+=25;bizHit=true;} }
   bizScore=Math.min(bizScore,35);
   let score=techScore+bizScore;
   if(techHit&&bizHit) score+=15;
@@ -954,9 +993,13 @@ async function runSemanticSearch(){
 /* ---------- domain packs ---------- */
 async function loadPacks(){
   const sel=document.getElementById("packSelect");
+  const active=activePackId();
+  const builtinOpts=BUILTIN_PACKS.map(p=>
+    `<option value="${p.id}" ${p.id===active?"selected":""}>${p.name}</option>`).join("");
   if(!serverOnline){
-    if(sel&&!sel.dataset.loaded)
-      sel.innerHTML='<option value="" disabled selected>Domain Packs — تحتاج السيرفر المحلي</option>';
+    // Offline: built-in packs still work fully client-side.
+    sel.innerHTML=builtinOpts;
+    sel.title="يعمل بدون سيرفر — إعادة التصنيف محلية";
     return;
   }
   try{
@@ -965,19 +1008,27 @@ async function loadPacks(){
       `<option value="${esc(p.id)}" ${p.id===j.active?"selected":""} title="${esc(p.description||"")}">${esc(p.name)}</option>`).join("");
     sel.dataset.loaded="1";
   }catch(e){
-    sel.innerHTML='<option value="" disabled selected>تعذّر تحميل الـ Packs</option>';
+    sel.innerHTML=builtinOpts;
   }
 }
 async function onPackChange(id){
-  if(!serverOnline){ toast("السيرفر غير متاح — فعّل الـ backend أولاً","err"); return; }
-  try{
-    await fetch(API_BASE+"/api/packs/activate",{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({pack:id})});
-    const r=await fetch(API_BASE+"/api/state"); const s=await r.json();
-    state=s; state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},s.settings||{});
-    saveState(); renderAll();
-    toast("✅ تم تفعيل الـ Domain Pack — اتعاد تصنيف كل العناصر");
-  }catch(e){ toast("فشل تفعيل الـ Pack","err"); }
+  // 1) Apply locally FIRST — packs work without any server.
+  state.settings.activePack=id||"general"; saveState();
+  for(const it of state.items){
+    const corpus=[it.title,it.urlOrPath,it.notes,it.rawPostText,(it.tags||[]).join(" "),it.category].join(" ");
+    const tags=autoTags(corpus);
+    if(tags.length) it.tags=tags.slice(0,8);
+    refreshPriority(it); it.updatedAt=now();
+  }
+  saveState(); renderAll();
+  // 2) If the server is online, keep its keyword overlay in sync too.
+  if(serverOnline){
+    try{
+      await fetch(API_BASE+"/api/packs/activate",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({pack:id})});
+    }catch(e){ /* server sync is best-effort */ }
+  }
+  toast("✅ تم تفعيل الـ Domain Pack — اتعاد تصنيف كل العناصر");
 }
 
 /* ---------- item matching ---------- */
