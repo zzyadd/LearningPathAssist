@@ -17,7 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, extractors, llm, obsidian, packs, router, search, workers
+from . import (db, extractors, folder_sync, llm, obsidian, packs, router,
+               search, workers)
 from .db import get_state, save_state, default_settings
 from .models import (EFFORTS, STATUSES, GistReq, IngestReq, StateReq,
                      compute_priority, level_for, now_iso, refresh_priority,
@@ -50,10 +51,12 @@ async def _startup():
     db.init_db()
     packs.init_from_state(db.get_state() or {})
     workers.start_worker()
+    folder_sync.start()   # Syncthing folder bridge (mobile → laptop)
 
 
 @app.on_event("shutdown")
 async def _shutdown():
+    await folder_sync.stop()
     await workers.stop_worker()
 
 

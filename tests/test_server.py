@@ -300,3 +300,44 @@ def test_obsidian_export():
             moc = open(os.path.join(base, "Sections", secs[0]),
                        encoding="utf-8").read()
             assert "[[" in moc
+
+
+# ---------- folder_sync merge (Syncthing bridge) ----------
+
+def test_folder_sync_merge():
+    from backend import folder_sync
+    state = {"sections": [{"id": "s1", "title": "A", "order": 1}],
+             "items": [{"id": "i1", "title": "old", "updatedAt": "2024-01-01"}],
+             "watchlist": [{"id": "w1", "topic": "t"}]}
+    file_state = {
+        "sections": [{"id": "s1", "title": "A", "order": 1},
+                     {"id": "s2", "title": "B", "order": 2}],
+        "items": [{"id": "i1", "title": "newer", "updatedAt": "2025-01-01"},
+                  {"id": "i2", "title": "from phone",
+                   "updatedAt": "2025-01-02", "pendingProcess": True}],
+        "watchlist": [{"id": "w1", "topic": "t"},
+                      {"id": "w2", "topic": "phone idea"}],
+    }
+    changed, pending = folder_sync._merge(file_state, state)
+    assert changed is True
+    assert pending == ["i2"]
+    items = {i["id"]: i for i in state["items"]}
+    assert items["i1"]["title"] == "newer"        # newer updatedAt wins
+    assert items["i2"]["pendingProcess"] is True  # phone capture imported
+    assert {s["id"] for s in state["sections"]} == {"s1", "s2"}
+    assert {w["id"] for w in state["watchlist"]} == {"w1", "w2"}
+
+
+def test_folder_sync_merge_local_wins_when_newer():
+    from backend import folder_sync
+    state = {"sections": [],
+             "items": [{"id": "i1", "title": "laptop edit",
+                        "updatedAt": "2025-06-01"}],
+             "watchlist": []}
+    file_state = {"sections": [],
+                  "items": [{"id": "i1", "title": "stale phone copy",
+                             "updatedAt": "2025-01-01"}],
+                  "watchlist": []}
+    changed, pending = folder_sync._merge(file_state, state)
+    assert changed is False
+    assert state["items"][0]["title"] == "laptop edit"

@@ -20,7 +20,7 @@ def db():
 def default_settings():
     return {"gistToken": "", "gistId": "", "autoTagEnabled": True,
             "lastSyncedAt": None, "aiEnabled": False, "aiModel": "",
-            "llmEnabled": True}
+            "llmEnabled": True, "syncFolderPath": ""}
 
 
 def init_db():

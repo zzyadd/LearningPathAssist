@@ -437,6 +437,10 @@
       <div class="field"><label>الحالة: <span id="fsStatus">—</span></label></div>
       <button class="btn" onclick="pickSyncFolder()">📂 اختيار / تغيير مجلد Syncthing</button>
       <div style="font-size:11px;color:var(--muted);line-height:1.6">اختر مجلد SyncthingShared على <b>كل جهاز مرة واحدة</b> — بعدها أي تعديل يتحفظ تلقائياً كملف <code>checklist_vault_data.json</code> وينتقل بين أجهزتك عبر Syncthing. لا يحتاج إنترنت ولا سيرفر.</div>
+      <div class="field" style="margin-top:10px"><label>📁 مسار نفس الفولدر على السيرفر (اختياري — يخلّي اللابتوب يعالج لقطات الموبايل حتى لو المتصفح مقفول)</label>
+        <input id="syncFolderPath" dir="ltr" style="text-align:left" placeholder="C:\SyncthingShared  أو  /home/you/SyncthingShared" onchange="saveSyncFolderPath(this.value)">
+      </div>
+      <div style="font-size:11px;color:var(--muted);line-height:1.6">اكتب مسار الفولدر كما يظهر على <b>اللابتوب</b> (نفس فولدر SyncthingShared) — الـ backend هيراقبه كل ثواني ويشغّل المعالجة على العناصر المعلّقة <code>pendingProcess</code> أوتوماتيك.</div>
       <hr class="sep">
       <div style="font-size:13px;font-weight:700">📝 تصدير إلى Obsidian (Knowledge Graph)</div>
       <div class="field"><label>مسار الـ Vault على اللابتوب</label><input id="obsVaultPath" dir="ltr" style="text-align:left" placeholder="C:\Users\You\Documents\Obsidian Vault"></div>
@@ -652,7 +656,7 @@ function finishIngestResult(data,manualSection){
 function defaultState(){
   return {
     version: VERSION,
-    settings:{ gistToken:"", gistId:"", autoTagEnabled:true, lastSyncedAt:null, aiEnabled:false, aiModel:"" },
+    settings:{ gistToken:"", gistId:"", autoTagEnabled:true, lastSyncedAt:null, aiEnabled:false, aiModel:"", syncFolderPath:"" },
     sections:[], items:[], watchlist:[]
   };
 }
@@ -663,7 +667,7 @@ function loadState(){
     if(!raw){ state = seedState(); saveState(); return; }
     const s = JSON.parse(raw);
     if(!s.sections || !s.items || !s.watchlist){ state = seedState(); saveState(); return; }
-    s.settings = Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""}, s.settings||{});
+    s.settings = Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""}, s.settings||{});
     state = s;
   }catch(e){ state = seedState(); saveState(); }
 }
@@ -1939,7 +1943,7 @@ function importJSON(ev){
         {label:"استبدال كامل",val:"replace"},{label:"إلغاء",val:"cancel"}],choice=>{
         if(choice==="replace"){
           state=data;state.version=VERSION;
-          state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},state.settings||{});
+          state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""},state.settings||{});
           saveState();renderAll();toast("⬆ تم الاستيراد");
         }
       });
@@ -2052,26 +2056,41 @@ function scheduleFolderSave(){
   clearTimeout(fsSaveTimer);
   fsSaveTimer=setTimeout(()=>saveToFolder(),400);
 }
+let _lastFolderRaw = null;
 async function pullFromFolder(){
+  // Merge-based pull: the folder file is a REPLICA, not a replacement.
+  // Items merge per-id by updatedAt (newest wins); sections/watchlist union.
+  // This lets a phone and the laptop both write without losing data.
   if(!fsDir) return false;
   try{
     const fh = await fsDir.getFileHandle(FS_FILE);
     const f  = await fh.getFile();
-    const data = JSON.parse(await f.text());
-    if(!data || !data.sections || !data.items) return false;
-    // ---- conflict detection: newer updatedAt wins (single-writer-per-device) ----
-    const fileTs=data.updatedAt||"", localTs=(state&&state.updatedAt)||"";
-    if(fileTs && localTs && fileTs < localTs){
-      await saveToFolder(true);   // local is newer → rewrite the file
-      return false;
+    const raw = await f.text();
+    if(raw===_lastFolderRaw) return false;      // unchanged since last pull
+    const data = JSON.parse(raw);
+    if(!data || !Array.isArray(data.items)) return false;
+    _lastFolderRaw = raw;
+    let changed=false;
+    const secs={}; (state.sections||[]).forEach(s=>{if(s.id)secs[s.id]=s;});
+    const nSecs=Object.keys(secs).length;
+    (data.sections||[]).forEach(s=>{if(s.id&&!secs[s.id])secs[s.id]=s;});
+    if(Object.keys(secs).length!==nSecs){
+      state.sections=Object.values(secs).sort((a,b)=>(a.order||0)-(b.order||0));
+      changed=true;
     }
-    const gT=state.settings?state.settings.gistToken:"";
-    const gI=state.settings?state.settings.gistId:"";
-    state = data; state.version = VERSION;
-    state.settings = Object.assign(
-      {gistToken:gT||"",gistId:gI||"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},
-      state.settings||{});
-    saveState(); renderAll();
+    const items={}; (state.items||[]).forEach(i=>{if(i.id)items[i.id]=i;});
+    (data.items||[]).forEach(fi=>{
+      const li=items[fi.id];
+      if(!li || (fi.updatedAt||"") > (li.updatedAt||"")){ items[fi.id]=fi; changed=true; }
+    });
+    if(changed) state.items=Object.values(items);
+    const wl={}; (state.watchlist||[]).forEach(w=>{if(w.id)wl[w.id]=w;});
+    const nWl=Object.keys(wl).length;
+    (data.watchlist||[]).forEach(w=>{if(w.id&&!wl[w.id])wl[w.id]=w;});
+    if(Object.keys(wl).length!==nWl){ state.watchlist=Object.values(wl); changed=true; }
+    // settings stay device-local (tokens/AI prefs are per-device)
+    state.version = VERSION;
+    if(changed){ saveState(); renderAll(); }
     return true;
   }catch(e){ return false; }
 }
@@ -2098,8 +2117,16 @@ function openSyncModal(){
   document.getElementById("gistId").value=state.settings.gistId||"";
   document.getElementById("lastSync").textContent=state.settings.lastSyncedAt?new Date(state.settings.lastSyncedAt).toLocaleString():"—";
   document.getElementById("llmToggle").checked = state.settings.llmEnabled!==false;
+  const sfp=document.getElementById("syncFolderPath");
+  if(sfp) sfp.value=state.settings.syncFolderPath||"";
   updateFSStatus();
   openModal("mSync");
+}
+function saveSyncFolderPath(v){
+  state.settings.syncFolderPath=(v||"").trim(); saveState();
+  toast(state.settings.syncFolderPath
+    ? "📁 الـ backend هيراقب الفولدر ويعالج لقطات الموبايل تلقائياً"
+    : "📁 تمت إزالة مسار الفولدر من السيرفر");
 }
 function toggleLLM(on){
   state.settings.llmEnabled = !!on; saveState();
@@ -2159,7 +2186,7 @@ async function gistPull(){
     // Gist is a snapshot — confirm before it overwrites newer local state.
     askConfirm("استيراد من Gist؟","سيتم استبدال البيانات الحالية بمحتوى الـ Gist.",null,()=>{
       state=parsed; state.version=VERSION;
-      state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",llmEnabled:true},state.settings||{});
+      state.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",llmEnabled:true,syncFolderPath:""},state.settings||{});
       state.settings.gistToken=keep?token:""; state.settings.gistId=gistId; state.settings.lastSyncedAt=now();
       saveState(); renderAll(); closeModal("mSync");
       toast("⬇ تم السحب من Gist");
@@ -2187,7 +2214,7 @@ function resetSeed(){
         if(empty){
           state=seedState(); saveState();           // first run → seed & push to server
         }else{
-          s.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:""},s.settings||{});
+          s.settings=Object.assign({gistToken:"",gistId:"",autoTagEnabled:true,lastSyncedAt:null,aiEnabled:false,aiModel:"",syncFolderPath:""},s.settings||{});
           state=s; saveState();                    // normalize + cache locally
         }
         renderAll();
@@ -2241,6 +2268,12 @@ function resetSeed(){
     }
     toast("🖥️ السيرفر رجع ONLINE");
   },30000);
+  // Folder replica sync: pull Syncthing-folder changes every 20s so captures
+  // from a phone (or edits from another device) appear without a reload.
+  setInterval(async()=>{
+    const ch = await pullFromFolder();
+    if(ch && serverOnline) processPendingItems();
+  },20000);
 })();
 </script>
 </body>
