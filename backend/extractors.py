@@ -145,7 +145,7 @@ def _youtube_captions(url, workdir):
                 texts.append(" ".join(lines))
             except Exception:
                 pass
-    return " ".join(texts)[:4000]
+    return " ".join(texts)[:9000]
 
 def inspect_youtube(url):
     r = InspectResult()
@@ -210,11 +210,11 @@ def inspect_article(url):
             if md and md.get("content"):
                 r.description = md["content"].strip()
             headings = [h.get_text(" ", strip=True)
-                        for h in soup.find_all(["h1", "h2"], limit=12)]
+                        for h in soup.find_all(["h1", "h2"], limit=20)]
             paragraphs = [p.get_text(" ", strip=True)
-                          for p in soup.find_all("p", limit=15)]
+                          for p in soup.find_all("p", limit=30)]
             r.extra_text = "\n".join(h for h in headings if h) + "\n" + \
-                           " ".join(p for p in paragraphs if len(p) > 40)[:2500]
+                           " ".join(p for p in paragraphs if len(p) > 40)[:9000]
             host = urllib.parse.urlsplit(url).netloc.lower()
             seen = set()
             for a in soup.find_all("a", href=True):
@@ -254,7 +254,7 @@ def inspect_social(url, platform):
                     post = data[0]["data"]["children"][0]["data"]
                     r.title = post.get("title", "")
                     body = post.get("selftext", "") or ""
-                    r.extra_text = body[:2500]
+                    r.extra_text = body[:9000]
                     if post.get("url") and str(post["url"]).startswith("http"):
                         r.outbound_links.append(post["url"])
                     for m in re.finditer(r"https?://[^\s<>\"']+", body):
@@ -295,7 +295,7 @@ def _pdf_text(path):
         parts = []
         for i in range(limit):
             parts.append(doc[i].get_text())
-        text = "\n".join(parts)[:6000]
+        text = "\n".join(parts)[:9000]
         doc.close()
     except Exception:
         # fallback: pypdf
@@ -304,7 +304,7 @@ def _pdf_text(path):
             rd = PdfReader(path)
             pages = len(rd.pages)
             parts = [(p.extract_text() or "") for p in rd.pages[:PDF_MAX_PAGES]]
-            text = "\n".join(parts)[:6000]
+            text = "\n".join(parts)[:9000]
         except Exception:
             return "", 0, False
     if len(text.strip()) >= PDF_TEXT_MIN_CHARS:
@@ -329,7 +329,7 @@ def _pdf_ocr(path):
             img = Image.open(io.BytesIO(pix.tobytes("png")))
             parts.append(pytesseract.image_to_string(img))
         doc.close()
-        return "\n".join(parts)[:6000]
+        return "\n".join(parts)[:9000]
     except Exception:
         return ""
 
@@ -347,7 +347,7 @@ def _video_transcript(path):
                 lines = [ln for ln in lines
                          if ln and not ln.startswith(("WEBVTT", "NOTE"))
                          and "-->" not in ln and not ln.isdigit()]
-                return " ".join(lines)[:6000]
+                return " ".join(lines)[:9000]
             except Exception:
                 pass
     # Whisper fallback (optional dep)
@@ -356,7 +356,7 @@ def _video_transcript(path):
         model = WhisperModel("base", device="cpu", compute_type="int8")
         segments, _ = model.transcribe(path, beam_size=1,
                                      clip_timestamps="0," + str(VIDEO_MAX_SECONDS))
-        text = " ".join(s.text for s in segments)[:6000]
+        text = " ".join(s.text for s in segments)[:9000]
         return text
     except Exception:
         pass
@@ -365,7 +365,7 @@ def _video_transcript(path):
         model = whisper.load_model("base")
         res = model.transcribe(path, fp16=False)
         return " ".join(seg.get("text", "") for seg in
-                        res.get("segments", []))[:6000]
+                        res.get("segments", []))[:9000]
     except Exception:
         return ""
 
@@ -395,7 +395,7 @@ def inspect_local_file(path):
     if ext in (".md", ".txt"):
         try:
             r.extra_text = open(path, encoding="utf-8",
-                                errors="ignore").read()[:6000]
+                                errors="ignore").read()[:9000]
             r.ok = True
             _set_confidence(r, r.extra_text)
         except Exception as e:

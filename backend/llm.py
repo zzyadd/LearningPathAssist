@@ -56,7 +56,11 @@ def llm_enrich(item, extra_context=""):
         "Return ONLY a JSON object (no markdown) with schema:\n"
         '{"tags":["..."],"category":"Core Tech|Business Domain|Tools & DevOps|General",'
         '"priorityScore":0-100,'
-        '"description":"one short sentence describing what this resource is, in the same language as the title",'
+        '"effort":"5m|15m|30m|1h|3h|10h+|Multi-week",'
+        '"description":"one precise sentence describing what this resource actually covers",'
+        '"summary":"2-4 sentence factual summary of the CONTENT (topics covered, '
+        'what the viewer/reader learns) — ground it in the extracted text, '
+        'never invent details",'
         '"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n'
         "Rules:\n"
         "- tags: 3-6 short tags (English or Arabic). Prefer: AI, Data Science, Data Engineering, "
@@ -64,13 +68,19 @@ def llm_enrich(item, extra_context=""):
         "- category: single best fit.\n"
         "- priorityScore: 0-100 learning value for a data/AI/BI professional "
         "(supply chain, finance, management context counts high).\n"
-        "- checklist: 3-6 concrete actionable sub-steps decomposing this resource. "
-        "Same language as the resource title. URLs inside the text become "
-        "subType \"Extracted Link\" with the URL inside the title.\n"
+        "- effort: realistic total time to work through this resource.\n"
+        "- description/summary: MUST reflect the actual extracted content "
+        "(transcript/readme/article text), not just the title. Same language "
+        "as the resource.\n"
+        "- checklist: 3-6 concrete actionable sub-steps that mirror the "
+        "resource's REAL structure — video topics/chapters, article sections, "
+        "repo components, course modules. Same language as the title. "
+        "URLs inside the text become subType \"Extracted Link\" with the URL "
+        "inside the title.\n"
         f"Resource:\ntitle: {item.get('title','')}\n"
         f"url/path: {item.get('urlOrPath','')}\nplatform: {item.get('platform','')}\n"
         f"type: {item.get('resourceType','')}\n"
-        f"extracted text: {(extra_context or '')[:3000]}\n"
+        f"extracted text: {(extra_context or '')[:8000]}\n"
         f"notes: {(item.get('notes') or '')[:800]}"
     )
     txt = _generate(prompt)
@@ -101,6 +111,11 @@ def llm_enrich(item, extra_context=""):
                           else None),
         "description": (str(j.get("description") or "").strip()[:400]
                         or None),
+        "summary": (str(j.get("summary") or "").strip()[:1200]
+                    or None),
+        "effort": (j.get("effort") if j.get("effort") in
+                   ("5m", "15m", "30m", "1h", "3h", "10h+", "Multi-week")
+                   else None),
         "checklist": [{"title": str(c.get("title", "")).strip()[:200],
                        "subType": c.get("subType") if c.get("subType") in valid_sub else "Task"}
                       for c in (j.get("checklist") or [])
@@ -122,6 +137,10 @@ def apply_llm_result(item, res):
         item["aiScored"] = True
     if res.get("description"):
         item["description"] = res["description"]
+    if res.get("summary"):
+        item["summary"] = res["summary"]
+    if res.get("effort"):
+        item["effort"] = res["effort"]
     if res.get("checklist") and item.get("resourceType") not in ("Folder", "Repo"):
         item["checklist"] = [
             {"id": uid("sub"),

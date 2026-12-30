@@ -1169,6 +1169,7 @@ function renderItem(it){
           <span style="font-size:11px;color:var(--muted)">${p.done}/${p.total} · ${p.pct}%</span>
         </div>
         ${linkBtns?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0">${linkBtns}</div>`:""}
+        ${it.summary?`<details class="adv" style="margin:4px 0"><summary style="font-size:12px;color:var(--accent);cursor:pointer">🧠 AI Analysis — ملخص المحتوى</summary><div style="font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.7">${esc(it.summary)}</div></details>`:""}
         ${it.rawPostText?`<details class="adv"><summary>📝 النص الخام للمنشور</summary><div class="raw-post">${esc(it.rawPostText)}</div></details>`:""}
       </div>
       <div class="item-actions">
@@ -1850,13 +1851,14 @@ async function aiAnalyze(r){
 `You are a classification engine for a personal learning roadmap app.\n`+
 `The input may be in Arabic, English, or a mix of both — understand all of it fully.\n`+
 `Return ONLY a JSON object (no markdown, no explanation, no commentary) with this schema:\n`+
-`{"tags":["..."],"category":"Core Tech|Business Domain|Tools & DevOps|General","priorityScore":0-100,"effort":"5m|15m|30m|1h|3h|10h+|Multi-week","description":"one short sentence describing what this resource is, same language as the title","checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n`+
+`{"tags":["..."],"category":"Core Tech|Business Domain|Tools & DevOps|General","priorityScore":0-100,"effort":"5m|15m|30m|1h|3h|10h+|Multi-week","description":"one precise sentence describing what this resource actually covers","summary":"2-4 sentence factual summary of the CONTENT (topics covered, what the viewer/reader learns) — ground it in the raw text, never invent details","checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n`+
 `Rules:\n`+
 `- tags: 3-6 short tags (English or Arabic are both fine). Prefer this vocabulary when relevant: ${AI_TAG_VOCAB.join(", ")}. Add other concise tags if clearly relevant.\n`+
 `- category: pick the single best fit.\n`+
 `- priorityScore: 0-100 learning value for a data/AI/BI professional (supply chain, finance, management context counts high).\n`+
 `- effort: realistic total time to work through this resource (5m quick read … Multi-week course).\n`+
-`- checklist: 3-6 concrete, actionable sub-steps that decompose this resource for study. Write sub-step titles in the SAME language as the resource title. If the raw text contains URLs, include them as items with subType "Extracted Link" and put the URL inside the title.\n`+
+`- description/summary: MUST reflect the actual raw text content (transcript/readme/article), not just the title. Same language as the resource.\n`+
+`- checklist: 3-6 concrete, actionable sub-steps that mirror the resource's REAL structure — video topics/chapters, article sections, repo components, course modules. Write sub-step titles in the SAME language as the resource title. If the raw text contains URLs, include them as items with subType "Extracted Link" and put the URL inside the title.\n`+
 `Resource:\n`+
 `title: ${r.title}\nurl/path: ${r.url||""}\nplatform: ${r.platform||""}\ntype: ${r.type||""}\nraw text: ${(r.raw||"").slice(0,3000)}\nnotes: ${(r.notes||"").slice(0,1000)}`;
   try{
@@ -1883,6 +1885,7 @@ async function aiAnalyze(r){
       priorityScore: (typeof j.priorityScore==="number"&&!isNaN(j.priorityScore))? Math.max(0,Math.min(100,Math.round(j.priorityScore))) : null,
       effort: EFFORTS.includes(j.effort)? j.effort : null,
       description: (typeof j.description==="string"&&j.description.trim())? j.description.trim().slice(0,400) : null,
+      summary: (typeof j.summary==="string"&&j.summary.trim())? j.summary.trim().slice(0,1200) : null,
       checklist: Array.isArray(j.checklist)? j.checklist.map(c=>({
         title:String(c.title||"").trim().slice(0,160),
         subType: VALID_SUBTYPES.includes(c.subType)? c.subType : "Task"
@@ -1905,6 +1908,7 @@ async function aiEnrich(item){
   if(res.priorityScore!=null){ item.aiPriority=res.priorityScore; item.aiScored=true; }
   if(res.effort) item.effort=res.effort;
   if(res.description) item.description=res.description;
+  if(res.summary) item.summary=res.summary;
   // AI segmentation: rebuild checklist for decomposable types, preserving
   // regex-extracted links and deterministic Folder/Repo structures.
   if(!["Folder","Repo"].includes(item.resourceType) && res.checklist.length){

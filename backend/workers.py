@@ -12,7 +12,7 @@ import asyncio
 import os
 import re
 
-from . import extractors, router
+from . import extractors, llm, router
 from .db import create_job, db, fail_job, get_job, set_job
 from .models import (detect_platform_type, now_iso, refresh_priority,
                      suggest_section, tag_evidence, uid)
@@ -130,6 +130,17 @@ def _process_claimed(jid):
                         [item.get("rawPostText", ""), item.get("notes", "")]
                         if x))
             router.reprocess_item(item, insp)
+            # Full AI analysis on freshly extracted content — this is where
+            # pending mobile captures get their real description/summary.
+            if llm.llm_enabled(state):
+                try:
+                    res = llm.llm_enrich(
+                        item, extra_context=(insp.extra_text or
+                                             insp.description or ""))
+                    if res:
+                        llm.apply_llm_result(item, res)
+                except Exception:
+                    pass
             save_state(state)
             set_job(jid, "done", result={"item": item})
             return
@@ -138,7 +149,6 @@ def _process_claimed(jid):
             # Server-side AI re-organize: LLM-enrich every item (Ollama),
             # re-section and re-score. Runs on the laptop — the phone just
             # asks for it. Deterministic fallback if Ollama is offline.
-            from . import llm
             from .db import get_state, save_state
             state = get_state()
             items = (state or {}).get("items", [])
