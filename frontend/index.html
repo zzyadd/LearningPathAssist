@@ -2177,7 +2177,7 @@ async function aiAnalyze(r){
   try{
     const out = await aiEngine.chat.completions.create({
       messages:[{role:"user",content:prompt}],
-      temperature:0.1, max_tokens:800
+      temperature:0.1, max_tokens:1400   // rich schema (desc+summary+checklist) needs headroom — 800 truncated JSON → silent parse fail → item never flagged aiEnriched
     });
     const ch = out.choices && out.choices[0] && out.choices[0].message;
     let txt = (ch && ch.content) || "";

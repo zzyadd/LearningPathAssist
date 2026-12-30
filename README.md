@@ -11,7 +11,7 @@ No build step. No accounts. No cloud lock-in. Works fully offline.
 ![stack](https://img.shields.io/badge/FastAPI-0.110+-009688?logo=fastapi&logoColor=white)
 ![python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![sqlite](https://img.shields.io/badge/SQLite-WAL%20mode-003B57?logo=sqlite&logoColor=white)
-![tests](https://img.shields.io/badge/tests-48%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-49%20passing-brightgreen)
 
 ---
 
@@ -188,7 +188,7 @@ payload (`item`, `suggested_section`, `duplicate`, `inspector`).
 ## 🧪 Tests
 
 ```bash
-pytest tests/ -v    # 48 tests, fully offline (network mocked)
+pytest tests/ -v    # 49 tests, fully offline (network mocked)
 ```
 
 `test_e2e.py` covers the full lifecycle end-to-end: state CRUD roundtrip,

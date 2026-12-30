@@ -39,12 +39,19 @@ def api_job(job_id: str):
 
 @router.post("/api/jobs/clear-failed")
 def api_clear_failed():
-    """Delete terminal failed/error job rows — housekeeping for the queue
-    history shown in the Jobs card. Running/queued/done jobs are untouched."""
+    """Housekeeping for the job table: delete terminal failed/error rows AND
+    prune 'done' jobs older than 7 days so the queue history can't grow
+    forever. Running/queued/recent-done jobs are untouched."""
+    import time
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                           time.gmtime(time.time() - 7 * 86400))
     with db.db() as c:
         cur = c.execute("DELETE FROM jobs WHERE status IN ('failed','error')")
-        n = cur.rowcount
-    return {"ok": True, "cleared": n}
+        n_fail = cur.rowcount
+        cur = c.execute("DELETE FROM jobs WHERE status='done' AND updated_at<?",
+                        (cutoff,))
+        n_old = cur.rowcount
+    return {"ok": True, "cleared": n_fail, "pruned_done": n_old}
 
 
 @router.post("/api/jobs/{job_id}/cancel")
