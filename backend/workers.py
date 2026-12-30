@@ -15,7 +15,7 @@ import re
 from . import extractors, router
 from .db import create_job, db, fail_job, get_job, set_job
 from .models import (detect_platform_type, now_iso, refresh_priority,
-                     suggest_section, tag_evidence)
+                     suggest_section, tag_evidence, uid)
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "uploads")
@@ -182,9 +182,30 @@ def _process_claimed(jid):
                 except Exception:
                     continue
                 save_state(state)   # incremental — survives long jobs
+            # ---- LLM section planner: cluster items into named phases ----
+            groups = llm.llm_plan_sections(items)
+            if groups:
+                secs = state.setdefault("sections", [])
+                for g in groups:
+                    gtags = [t.lower() for t in g["tags"]]
+                    sec = next((s for s in secs
+                                if s.get("title", "").lower() == g["name"].lower()),
+                               None)
+                    if not sec:
+                        max_order = max([s.get("order", 0) for s in secs] or [0])
+                        sec = {"id": uid("sec"), "title": g["name"], "desc": "",
+                               "collapsed": False, "order": max_order + 1}
+                        secs.append(sec)
+                    for it in items:
+                        itags = [t.lower() for t in (it.get("tags") or [])]
+                        if any(t in itags for t in gtags):
+                            it["sectionId"] = sec["id"]
+                            it["updatedAt"] = now_iso()
+                save_state(state)
             save_state(state)
             set_job(jid, "done",
-                    result={"enriched": done, "total": len(items)})
+                    result={"enriched": done, "total": len(items),
+                            "sections": len(groups or [])})
             return
 
         else:

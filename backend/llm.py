@@ -55,7 +55,9 @@ def llm_enrich(item, extra_context=""):
         "The input may be Arabic, English, or mixed — understand all of it.\n"
         "Return ONLY a JSON object (no markdown) with schema:\n"
         '{"tags":["..."],"category":"Core Tech|Business Domain|Tools & DevOps|General",'
-        '"priorityScore":0-100,"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n'
+        '"priorityScore":0-100,'
+        '"description":"one short sentence describing what this resource is, in the same language as the title",'
+        '"checklist":[{"title":"...","subType":"Lesson|Video|Extracted Link|File|Task"}]}\n'
         "Rules:\n"
         "- tags: 3-6 short tags (English or Arabic). Prefer: AI, Data Science, Data Engineering, "
         "Analytics, Supply Chain, Finance, Management, Operations, Python, SQL, DevOps, BI.\n"
@@ -97,6 +99,8 @@ def llm_enrich(item, extra_context=""):
         "priorityScore": (max(0, min(100, round(j["priorityScore"])))
                           if isinstance(j.get("priorityScore"), (int, float))
                           else None),
+        "description": (str(j.get("description") or "").strip()[:400]
+                        or None),
         "checklist": [{"title": str(c.get("title", "")).strip()[:200],
                        "subType": c.get("subType") if c.get("subType") in valid_sub else "Task"}
                       for c in (j.get("checklist") or [])
@@ -116,6 +120,8 @@ def apply_llm_result(item, res):
     if res.get("priorityScore") is not None:
         item["aiPriority"] = res["priorityScore"]
         item["aiScored"] = True
+    if res.get("description"):
+        item["description"] = res["description"]
     if res.get("checklist") and item.get("resourceType") not in ("Folder", "Repo"):
         item["checklist"] = [
             {"id": uid("sub"),
@@ -124,3 +130,57 @@ def apply_llm_result(item, res):
             for c in res["checklist"]
         ]
     return True
+
+
+def llm_plan_sections(items):
+    """Ask the LLM to cluster roadmap items into named sections (Gemini-style
+    phases). Returns [{"name": str, "tags": [str]}] or None on any failure.
+    Every returned tag group must cover the items' dominant tags."""
+    if not items:
+        return None
+    tag_count = {}
+    for it in items:
+        for t in (it.get("tags") or ["General"])[:3]:
+            tag_count[t] = tag_count.get(t, 0) + 1
+    top_tags = [t for t, _ in sorted(tag_count.items(),
+                                     key=lambda kv: -kv[1])[:12]]
+    if not top_tags:
+        return None
+    samples = [f"- {it.get('title','')[:70]} [{','.join((it.get('tags') or [])[:3])}]"
+               for it in items[:40]]
+    prompt = (
+        "You organize a personal learning roadmap into sections/phases.\n"
+        "Given these resources and their tags, group them into 3-8 coherent "
+        "learning sections ordered like a study plan (foundations first, "
+        "advanced last).\n"
+        "Return ONLY a JSON object (no markdown):\n"
+        '{"groups":[{"name":"short section title","tags":["tag1","tag2"]}]}\n'
+        "Rules:\n"
+        "- name: concise title, Arabic or English (e.g. \"أساسيات هندسة البيانات\").\n"
+        "- tags: the dominant tags that belong to this group — use the tags "
+        "shown in brackets verbatim.\n"
+        "- Every listed tag should appear in exactly one group.\n"
+        f"Tags in use: {', '.join(top_tags)}\n"
+        "Resources:\n" + "\n".join(samples)
+    )
+    txt = _generate(prompt, timeout=60)
+    if not txt:
+        return None
+    txt = re.sub(r"```(?:json)?", "", txt)
+    m = re.search(r"\{[\s\S]*\}", txt)
+    if not m:
+        return None
+    try:
+        j = json.loads(m.group(0))
+    except Exception:
+        return None
+    groups = j.get("groups")
+    if not isinstance(groups, list):
+        return None
+    out = []
+    for g in groups[:10]:
+        name = str(g.get("name") or "").strip()[:80]
+        tags = [str(t).strip() for t in (g.get("tags") or []) if str(t).strip()]
+        if name and tags:
+            out.append({"name": name, "tags": tags[:8]})
+    return out or None
