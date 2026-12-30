@@ -42,10 +42,24 @@
   .progress-meta .pct{color:var(--accent);font-weight:600}
   .progress-bar{height:10px;background:var(--border);border-radius:99px;overflow:hidden}
   .progress-bar>div{height:100%;background:linear-gradient(90deg,#1f6feb,var(--success));border-radius:99px;transition:width .4s ease}
-  .kpi-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .kpi-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:10px}
+  .sys-grid .kpi{height:100%}
   .kpi{background:var(--tag-bg);border:1px solid var(--border);border-radius:8px;padding:4px 12px;font-size:12px;color:var(--muted)}
   .kpi b{color:var(--text);font-size:14px;margin-inline-start:5px}
   .kpi.warn b{color:var(--warning)} .kpi.danger b{color:var(--danger)} .kpi.ok b{color:var(--success)}
+
+  /* Compact header — user-togglable to reclaim vertical space */
+  header.top.compact{padding:8px 22px}
+  header.top.compact .progress-wrap,
+  header.top.compact .toolbar,
+  header.top.compact .brand .sub{display:none}
+  header.top.compact .brand h1{font-size:16px}
+  header.top.compact .brand .logo{font-size:18px}
+
+  #headSizer{height:8px;cursor:row-resize;display:flex;align-items:center;justify-content:center;flex:none}
+  #headSizer::after{content:"";width:44px;height:3px;border-radius:2px;background:var(--border);transition:background .15s}
+  #headSizer:hover::after,#headSizer.drag::after{background:var(--accent,#58a6ff)}
+  header.top.sized{overflow-y:auto}
 
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
   .btn{
@@ -83,6 +97,8 @@
   @media(max-width:560px){.filter-grid{grid-template-columns:1fr}}
   .filter-grid label{font-size:11px;color:var(--muted);display:block;margin-bottom:4px}
   .filter-actions{display:flex;gap:8px;align-items:flex-end}
+  .filter-bar.min .filter-grid,.filter-bar.min .tag-cloud{display:none}
+  .filter-bar.min{padding:8px 14px}
   .tag-cloud{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
   .tag-pill{
     background:var(--tag-bg);border:1px solid var(--border);color:var(--muted);
@@ -237,8 +253,9 @@
         </div>
         <div class="progress-bar"><div id="progBar" style="width:0%"></div></div>
         <div class="kpi-row" id="kpiRow"></div>
-        <div class="kpi-row" id="sysRow" style="margin-top:6px"></div>
+        <div class="kpi-row sys-grid" id="sysRow" style="margin-top:6px"></div>
       </div>
+      <button class="btn sm" id="btnHeadToggle" onclick="toggleHeaderCompact()" title="طي / توسيع الهيدر — يستعيد مساحة للـ items">▾</button>
     </div>
     <div class="toolbar">
       <button class="btn primary" onclick="openQuickCapture()">+ Quick Capture (رابط / منشور / مسار)</button>
@@ -254,6 +271,10 @@
   </div>
 </header>
 
+<!-- Drag handle: pull down to grow the header, up to shrink it.
+     Continuous resize — persisted per device. -->
+<div id="headSizer" title="اسحب لأعلى/لأسفل لتكبير أو تصغير الهيدر"></div>
+
 <div class="tabs">
   <button class="tab active" data-view="roadmap" onclick="switchTab('roadmap')">🗺️ Active Roadmap <span class="count" id="tabRoadmapCount">0</span></button>
   <button class="tab" data-view="watchlist" onclick="switchTab('watchlist')">🔭 Future Research & Data Collection <span class="count" id="tabWlCount">0</span></button>
@@ -265,6 +286,9 @@
   <!-- ============ TAB 1: ROADMAP ============ -->
   <section id="view-roadmap" class="view active">
     <div class="filter-bar">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
+        <button class="btn sm" onclick="toggleFilters()" id="btnFiltersToggle" title="طي / توسيع الفلاتر">▾ فلاتر</button>
+      </div>
       <div class="filter-grid">
         <div class="field" style="grid-column:span 2">
           <label>🔍 بحث مباشر</label>
@@ -1073,6 +1097,39 @@ function clearFilters(){
   document.getElementById("fSearch").value="";
   onFilter();
 }
+/* Draggable header sizer — pull down to grow, up to shrink. The header
+   keeps its natural height until the user resizes it once; the chosen
+   height persists per device. */
+function initHeadSizer(){
+  const sz=document.getElementById("headSizer"), hd=document.querySelector("header.top");
+  if(!sz||!hd) return;
+  let sy=0,sh=0,active=false;
+  sz.addEventListener("pointerdown",e=>{
+    active=true; sy=e.clientY; sh=hd.offsetHeight;
+    hd.classList.add("sized"); sz.classList.add("drag");
+    sz.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  sz.addEventListener("pointermove",e=>{
+    if(!active) return;
+    const h=Math.max(44,Math.min(760,sh+(e.clientY-sy)));
+    hd.style.height=h+"px"; hd.style.maxHeight=h+"px";
+    try{ localStorage.setItem("lpa_headH",String(Math.round(h))); }catch(_){}
+  });
+  const end=()=>{active=false;sz.classList.remove("drag");};
+  sz.addEventListener("pointerup",end); sz.addEventListener("pointercancel",end);
+  // restore saved height
+  try{
+    const h=parseInt(localStorage.getItem("lpa_headH")||"0");
+    if(h>0){ hd.classList.add("sized"); hd.style.height=h+"px"; hd.style.maxHeight=h+"px"; }
+  }catch(_){}
+}
+function toggleFilters(){
+  const fb=document.querySelector(".filter-bar");
+  const c=fb.classList.toggle("min");
+  const b=document.getElementById("btnFiltersToggle");
+  if(b) b.textContent=c?"▴ فلاتر":"▾ فلاتر";
+  try{ localStorage.setItem("lpa_filtersMin",c?"1":"0"); }catch(e){}
+}
 function expandAll(){ state.sections.forEach(s=>s.collapsed=false); saveState(); renderSections(); }
 function collapseAll(){ state.sections.forEach(s=>s.collapsed=true); saveState(); renderSections(); }
 function switchTab(v){
@@ -1082,6 +1139,15 @@ function switchTab(v){
   document.getElementById("view-favorites").classList.toggle("active",v==="favorites");
   document.getElementById("view-graph").classList.toggle("active",v==="graph");
   if(v==="graph") renderGraph();
+}
+/* Collapsible header — reclaim vertical space for the items grid.
+   Preference persists in localStorage (per-device UI choice, not data). */
+function toggleHeaderCompact(){
+  const h=document.querySelector("header.top");
+  const c=h.classList.toggle("compact");
+  const b=document.getElementById("btnHeadToggle");
+  if(b) b.textContent=c?"▴":"▾";
+  try{ localStorage.setItem("lpa_headCompact",c?"1":"0"); }catch(e){}
 }
 
 /* ---------- semantic search (server-side, free/local) ---------- */
@@ -3125,6 +3191,18 @@ function resetSeed(){
   if(serverOnline) processPendingItems();  // laptop picks up mobile captures
   resumeOps();  // re-attach to anything that was running when the page reloaded
   refreshSysStats(); setInterval(refreshSysStats,3000);  // live resource cards
+  initHeadSizer();  // draggable header resize handle
+  // restore compact-header + collapsed-filters preferences
+  try{
+    if(localStorage.getItem("lpa_headCompact")==="1"){
+      document.querySelector("header.top").classList.add("compact");
+      const b=document.getElementById("btnHeadToggle"); if(b)b.textContent="▴";
+    }
+    if(localStorage.getItem("lpa_filtersMin")==="1"){
+      const fb=document.querySelector(".filter-bar"); if(fb)fb.classList.add("min");
+      const b=document.getElementById("btnFiltersToggle"); if(b)b.textContent="▴ فلاتر";
+    }
+  }catch(e){}
   initFolderSync(); // async: pulls folder file if present, else seeds it
   // If AI was enabled before, load the model in the BACKGROUND automatically —
   // non-blocking, no user action needed after first enable.
