@@ -529,7 +529,7 @@ let serverOnline = false, apiSaveTimer = null;
 
 async function checkServer(){
   try{
-    const r = await fetch(API_BASE+"/api/health",{signal:AbortSignal.timeout(1800)});
+    const r = await fetch(API_BASE+"/api/health",{signal:AbortSignal.timeout(4000)});
     serverOnline = r.ok;
   }catch(e){ serverOnline = false; }
   return serverOnline;
