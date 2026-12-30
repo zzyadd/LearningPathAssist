@@ -638,7 +638,7 @@ function onQcFileChosen(ev){
     ?qcFile.name+" ("+(qcFile.size/1048576).toFixed(1)+"MB)":"";
 }
 /* Shared result handler for both /api/ingest and /api/ingest-file jobs. */
-function finishIngestResult(data,manualSection){
+async function finishIngestResult(data,manualSection){
   if(data.duplicate){
     closeModal("mQuickCapture");
     askConfirm("رابط مكرر محتمل","هذا الرابط محفوظ مسبقاً: \""+esc(data.duplicate.title)+"\"",[
@@ -647,6 +647,23 @@ function finishIngestResult(data,manualSection){
     });
     return true;
   }
+  // The backend already persisted the item AND any auto-created section.
+  // Adopt the fresh server state — pushing data.item into our (possibly
+  // stale) local sections array would orphan the item and the next
+  // full-state save would delete the server-created section.
+  try{
+    const r=await fetch(API_BASE+"/api/state");
+    const fresh=await r.json();
+    if(fresh&&Array.isArray(fresh.items)&&Array.isArray(fresh.sections)){
+      state=fresh; saveState(); renderAll(); updateAIButtons();
+      const st=(data.inspector&&data.inspector.status)||"";
+      toast(st==="needs_context"
+        ?"⚠️ تم الحفظ — الموقع محمي، الصق نص المنشور لإثراء العناصر الفرعية"
+        :"✅ تم الحفظ عبر السيرفر");
+      closeModal("mQuickCapture");
+      return true;
+    }
+  }catch(e){ /* fall through to local push */ }
   const item=data.item||{};
   item.status=document.getElementById("qcStatus").value||item.status;
   item.effort=document.getElementById("qcEffort").value||item.effort;
@@ -1423,7 +1440,7 @@ async function submitQuickCapture(){
         if(resp.ok && d0.job_id) data=await pollJob(d0.job_id);
         else throw new Error(d0.error||"ingest rejected");
       }
-      if(data && finishIngestResult(data,manualSection)) return;
+      if(data && await finishIngestResult(data,manualSection)) return;
     }catch(e){
       console.warn("server ingest failed, falling back to local engine:",e);
       toast("⚠️ السيرفر لم يستجب — سيُستخدم المحرك المحلي");
