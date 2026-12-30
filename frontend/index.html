@@ -2065,6 +2065,7 @@ const AI_MODEL_CHAIN = [
   "Qwen2.5-1.5B-Instruct-q4f16_1-MLC"
 ];
 let aiEngine = null, aiState = "off", aiPct = 0, aiEnginePromise = null, aiModelUsed = "";
+let aiLastUsed = 0;   // timestamp of last real inference — drives idle auto-unload
 
 function currentAIModel(){ return (state.settings.aiModel && AI_MODELS[state.settings.aiModel]) ? state.settings.aiModel : AI_MODEL_DEFAULT; }
 
@@ -2141,7 +2142,7 @@ async function ensureAI(){
           renderHeader(); updateAIButtons();
           return null;
         }
-        aiState="ready"; renderHeader(); updateAIButtons();
+        aiState="ready"; aiLastUsed=Date.now(); renderHeader(); updateAIButtons();
         toast("🧠 AI Engine ready — "+model);
         return aiEngine;
       }catch(e){ lastErr=e; aiPct=0; console.warn("[ChecklistVault AI] model failed, trying next:",model,e); }
@@ -2158,6 +2159,7 @@ const AI_TAG_VOCAB=["AI","Data Science","Data Engineering","Analytics","Supply C
 /* Ask the LLM for structured JSON enrichment of one resource. */
 async function aiAnalyze(r){
   if(!aiReady()) return null;
+  aiLastUsed=Date.now();   // any real inference resets the idle clock
   const prompt =
 `You are a classification engine for a personal learning roadmap app.\n`+
 `The input may be in Arabic, English, or a mix of both — understand all of it fully.\n`+
@@ -2383,6 +2385,20 @@ async function resumeOps(){
     const sr=await fetch(API_BASE+"/api/state"); const s=await sr.json();
     if(s&&Array.isArray(s.items)){ state=s; saveState(); renderAll(); }
   }catch(e){ /* keep local */ }
+}
+/* Idle auto-unload: WebLLM keeps ~3.4GB of weights in VRAM for as long as
+   the tab lives. If no inference ran for AI_IDLE_MS, release it — the next
+   AI use simply reloads the model (same as toggling AI off/on). Ollama
+   ("server" state) is unaffected — it lives on the laptop, not the tab. */
+const AI_IDLE_MS = 10*60*1000;
+async function checkAIIdle(){
+  if(aiState!=="ready" || !aiLastUsed) return;
+  if(Date.now()-aiLastUsed < AI_IDLE_MS) return;
+  try{ if(aiEngine&&aiEngine.unload) await aiEngine.unload(); }catch(e){}
+  aiEngine=null; aiEnginePromise=null; aiState="off";
+  state.settings.aiEnabled=false; saveState();
+  renderHeader(); updateAIButtons();
+  toast("🧹 WebLLM اتفضّى تلقائياً بعد 10 دقايق خمول — فعّل 🧠 AI تاني عند الحاجة");
 }
 /* "Free AI" — disables the engine and attempts to unload WebLLM weights.
    VRAM is fully released on next page refresh regardless. */
@@ -3209,6 +3225,7 @@ function resetSeed(){
   if(serverOnline) processPendingItems();  // laptop picks up mobile captures
   resumeOps();  // re-attach to anything that was running when the page reloaded
   refreshSysStats(); setInterval(refreshSysStats,3000);  // live resource cards
+  setInterval(checkAIIdle,60000);  // auto-release WebLLM VRAM after 10min idle
   initHeadSizer();  // draggable header resize handle
   // Auto-collapse header on scroll-down (like YouTube) — independent of the
   // manual ▾ toggle; scrolling back to top restores it.
