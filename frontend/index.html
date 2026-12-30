@@ -543,7 +543,7 @@ function apiSave(){
   clearTimeout(apiSaveTimer);
   apiSaveTimer = setTimeout(()=>{
     fetch(API_BASE+"/api/state",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(state)}).catch(()=>{});
+      body:JSON.stringify({state:state})}).catch(()=>{});
   },500);
 }
 function ensureSectionByTitle(name){
